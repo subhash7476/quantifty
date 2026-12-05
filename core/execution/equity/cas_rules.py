@@ -6,10 +6,10 @@ timetable). Separately, broker MIS auto-square-off for Category I cash moved to
 ~15:12, which is EARLIER than the 15:29 close a naive intraday backtest would
 exit at — an execution feasibility limit, not a cost adjustment.
 
-From 2026-12-07 (NSE CAS timetable revision) the auction runs 15:31-15:40:
+From 2026-12-07 (NSE CAS timetable revision) the auction runs 15:30-15:40:
 market/limit order entry is 15:31-15:36, then limit orders only until the
-random closure at 15:38-15:40, and broker MIS auto-square-off becomes a common
-15:15 for CAS and non-CAS stocks alike.
+random closure at 15:38-15:40, and Upstox MIS auto-square-off becomes a common
+15:20 for CAS and non-CAS stocks alike.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ MIS_SQUAREOFF = time(15, 12)
 MARKET_ORDER_CUTOFF = time(15, 25)
 
 # Values under the revised CAS timetable, operative CAS_REVISED (2026-12-07).
-MIS_SQUAREOFF_REVISED = time(15, 15)
+MIS_SQUAREOFF_REVISED = time(15, 20)
 MARKET_ORDER_CUTOFF_REVISED = time(15, 36)
 
 _AUCTION_BANNED = frozenset({"SL", "SL-M", "IOC", "ICEBERG", "DISCLOSED"})
