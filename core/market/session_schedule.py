@@ -22,9 +22,9 @@ CAS_EFFECTIVE = date(2026, 8, 3)
 
 # NSE revision of the CAS timetable (exchange circular cited by Geojit,
 # 2026-12-03), operative 2026-12-07: the closing auction moves to after the
-# continuous close, 15:31-15:40, so Category I cash trades continuously to
+# continuous close, 15:30-15:40, so Category I cash trades continuously to
 # 15:30 again; derivatives run to 15:45. Broker MIS auto-square-off becomes a
-# common 15:15 for CAS and non-CAS stocks (see core/execution/equity/cas_rules.py).
+# common 15:20 for CAS and non-CAS stocks (see core/execution/equity/cas_rules.py).
 CAS_REVISED = date(2026, 12, 7)
 
 SEGMENTS = ("cash_cat1", "cash_cat2", "cash_auction", "derivatives")
@@ -45,7 +45,7 @@ _SCHEDULE = (
     (CAS_REVISED, {
         "cash_cat1": (time(9, 15), time(15, 30)),
         "cash_cat2": (time(9, 15), time(15, 30)),
-        "cash_auction": (time(15, 31), time(15, 40)),
+        "cash_auction": (time(15, 30), time(15, 40)),
         "derivatives": (time(9, 15), time(15, 45)),
     }),
 )
