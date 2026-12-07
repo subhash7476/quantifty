@@ -20,7 +20,7 @@ from typing import Dict, Optional, Tuple
 from core.analytics.chain_scanner import ChainScanner, ScanConfig
 from core.logging import setup_logger
 from core.market import session_schedule
-from core.market.session_schedule import session_window
+from core.market.session_schedule import derivatives_close, session_window
 from core.market.trading_calendar import OutsideCoverage, previous_session
 from core.options_wall import persistence as pers
 from core.options_wall.fly import (FlyLeg, IronFly, build_iron_fly, exit_fees,
@@ -163,8 +163,9 @@ class PaperExecutor:
             reason = "tp"
         elif pnl is not None and pnl <= -self.cfg.sl_frac * row["max_loss"]:
             reason = "sl"
-        if (reason is None and now.date() >= time_stop_day(date.fromisoformat(row["expiry"]))
-                and now.time() >= self._squareoff_time(now.date())):
+        expiry = date.fromisoformat(row["expiry"])
+        if (reason is None and now.date() >= time_stop_day(expiry)
+                and now.time() >= self._squareoff_time(now.date(), expiry)):
             reason = "time_stop"
         if reason is None:
             return None
@@ -201,16 +202,18 @@ class PaperExecutor:
                                db_path=self.db_path)
         return reason
 
-    def _squareoff_time(self, on: date) -> time:
+    def _squareoff_time(self, on: date, expiry: Optional[date] = None) -> time:
         """The configured square-off, bounded by the derivatives segment on `on`.
 
         Session truth comes from `session_schedule`, never a bare constant
         (CLAUDE.md) — but the square-off is a strategy parameter, not a session
         boundary, so the schedule *bounds* it rather than defines it. The era-keyed
-        window matters: derivatives closed 15:30 pre-CAS and 15:40 since
-        2026-08-03, so the same config resolves differently across the change.
+        window matters: derivatives closed 15:30 pre-CAS, 15:40 from 2026-08-03 and
+        15:45 from 2026-12-07 — except that from 2026-12-07 an index contract on its
+        own expiry day (`expiry == on`, a DTE-0 fly) stops at 15:30.
         """
-        start, end = session_window("derivatives", on)
+        start, _ = session_window("derivatives", on)
+        end = derivatives_close(on, expiring_index=(expiry == on))
         latest = (datetime.combine(on, end) - timedelta(minutes=EXIT_BUFFER_MIN)).time()
         return min(max(_hhmm(self.cfg.squareoff), start), latest)
 
