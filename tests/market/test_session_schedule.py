@@ -136,3 +136,26 @@ def test_session_windows_exposes_both_blocks_of_a_split_session():
     assert session_windows("cash_cat1", date(2025, 10, 20)) == (
         (time(9, 15), time(15, 30)),)
     assert session_windows("cash_auction", date(2026, 7, 31)) == ()
+
+
+# --- revised CAS timetable, operative 2026-12-07 ---------------------------
+
+@pytest.mark.parametrize("on, segment, window", [
+    (date(2026, 12, 4), "cash_cat1", (time(9, 15), time(15, 15))),
+    (date(2026, 12, 4), "cash_auction", (time(15, 15), time(15, 35))),
+    (date(2026, 12, 4), "derivatives", (time(9, 15), time(15, 40))),
+    (date(2026, 12, 7), "cash_cat1", (time(9, 15), time(15, 30))),
+    (date(2026, 12, 7), "cash_cat2", (time(9, 15), time(15, 30))),
+    (date(2026, 12, 7), "cash_auction", (time(15, 30), time(15, 40))),
+    (date(2026, 12, 7), "derivatives", (time(9, 15), time(15, 45))),
+])
+def test_the_revised_timetable_starts_on_2026_12_07(on, segment, window):
+    assert session_window(segment, on) == window
+
+
+def test_an_expiring_index_contract_stops_at_1530_from_the_revision():
+    from core.market.session_schedule import derivatives_close
+    assert derivatives_close(date(2026, 12, 8)) == time(15, 45)
+    assert derivatives_close(date(2026, 12, 8), expiring_index=True) == time(15, 30)
+    # Before the revision an expiring contract ran to the segment close.
+    assert derivatives_close(date(2026, 12, 1), expiring_index=True) == time(15, 40)

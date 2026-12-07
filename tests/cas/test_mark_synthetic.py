@@ -195,3 +195,30 @@ def test_a_cat1_ticker_missing_from_the_master_is_an_error(tmp_path, monkeypatch
 
     with pytest.raises(RuntimeError, match="ICICILIFE"):
         marker.cat1_isin_symbols(on)
+
+
+def test_a_revised_era_session_with_no_auction_bars_is_not_an_error(tmp_path, monkeypatch):
+    """From 2026-12-07 the auction sits at 15:30-15:40, after the continuous
+    close, and the 1m store ends at 15:29. Nothing to mark is not a failure."""
+    session = date(2026, 12, 7)
+    _make_file(tmp_path, session, [
+        (SYM, datetime(2026, 12, 7, 15, 28), 1305.0, 1305.1, 1302.9, 1304.1, 6894),
+        (SYM, datetime(2026, 12, 7, 15, 29), 1304.1, 1304.5, 1304.0, 1304.2, 377584),
+    ])
+    monkeypatch.setattr(marker, "NATIVE_1M_DIR", tmp_path)
+    monkeypatch.setattr(marker, "cat1_isin_symbols", lambda s: {SYM})
+
+    assert marker.run(apply=True) == {"sessions": 1, "bars_flagged": 0}
+
+
+def test_revised_era_carry_forward_bars_are_marked_from_1530(tmp_path):
+    """If the auction minutes do carry stale-LTP bars, the 15:30 bar is the
+    first of them and 15:29 is the anchor."""
+    session = date(2026, 12, 7)
+    path = _make_file(tmp_path, session, [
+        (SYM, datetime(2026, 12, 7, 15, 29), 1304.1, 1304.5, 1304.0, 1304.2, 377584),
+        (SYM, datetime(2026, 12, 7, 15, 30), 1304.2, 1304.2, 1304.2, 1304.2, 0),
+        (SYM, datetime(2026, 12, 7, 15, 31), 1304.2, 1304.2, 1304.2, 1304.2, 0),
+    ])
+
+    assert mark_file(path, session, {SYM}) == 2

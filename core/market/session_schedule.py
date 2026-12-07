@@ -20,6 +20,21 @@ from datetime import date, datetime, time
 
 CAS_EFFECTIVE = date(2026, 8, 3)
 
+# Revision of the CAS timetable (SEBI circular, Oct 2026, "Review of certain
+# aspects of the Closing Auction Session, market timings and settlement
+# methodology for derivatives contracts"; Upstox announcement 2026-12-03),
+# operative 2026-12-07: the closing auction moves to after the
+# continuous close, 15:30-15:40, so Category I cash trades continuously to
+# 15:30 again; derivatives run to 15:45. Broker MIS auto-square-off becomes a
+# common 15:20 for CAS and non-CAS stocks (see core/execution/equity/cas_rules.py).
+CAS_REVISED = date(2026, 12, 7)
+
+# Same revision: an index F&O contract stops trading at 15:30 on its own expiry
+# day and settles on the 15:00-15:30 VWAP, not the auction close. Stock F&O and
+# non-expiring index contracts run to the segment close (15:45). Per-contract,
+# so it is not a segment window - see derivatives_close().
+EXPIRING_INDEX_CLOSE = time(15, 30)
+
 SEGMENTS = ("cash_cat1", "cash_cat2", "cash_auction", "derivatives")
 
 _SCHEDULE = (
@@ -34,6 +49,12 @@ _SCHEDULE = (
         "cash_cat2": (time(9, 15), time(15, 30)),
         "cash_auction": (time(15, 15), time(15, 35)),
         "derivatives": (time(9, 15), time(15, 40)),
+    }),
+    (CAS_REVISED, {
+        "cash_cat1": (time(9, 15), time(15, 30)),
+        "cash_cat2": (time(9, 15), time(15, 30)),
+        "cash_auction": (time(15, 30), time(15, 40)),
+        "derivatives": (time(9, 15), time(15, 45)),
     }),
 )
 
@@ -124,6 +145,21 @@ def is_open(segment: str, dt: datetime) -> bool:
     if segment not in SEGMENTS:
         raise KeyError(f"unknown segment {segment!r}; expected one of {SEGMENTS}")
     return any(start <= dt.time() < end for start, end in session_windows(segment, dt.date()))
+
+
+def derivatives_close(on: date, expiring_index: bool = False):
+    """When derivatives trading ends on `on`, or None if the segment does not trade.
+
+    `expiring_index` is True for an index F&O contract whose expiry is `on`: from
+    CAS_REVISED it stops at EXPIRING_INDEX_CLOSE. Before that it ran to the
+    segment close like every other contract.
+    """
+    window = session_window("derivatives", on)
+    if window is None:
+        return None
+    if expiring_index and on >= CAS_REVISED:
+        return min(window[1], EXPIRING_INDEX_CLOSE)
+    return window[1]
 
 
 def any_open(dt: datetime) -> bool:

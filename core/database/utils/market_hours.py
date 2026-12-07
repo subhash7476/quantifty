@@ -139,7 +139,7 @@ class MarketHours:
 
     @classmethod
     def is_derivatives_open(cls, dt: Optional[datetime] = None) -> bool:
-        """Check whether the F&O segment is open — 15:40 close since CAS."""
+        """Check whether the F&O segment is open — close per session_schedule (15:40 since CAS, 15:45 from 2026-12-07)."""
         return cls.is_market_open(dt, segment="derivatives")
 
     @classmethod

@@ -45,3 +45,20 @@ def test_latest_intraday_exit_is_the_broker_squareoff_post_cas():
 ])
 def test_pre_cas_exit_is_the_cash_session_end_on_special_and_adjacent_dates(on, expected):
     assert latest_intraday_exit(on) == expected
+
+
+# --- revised CAS timetable, operative 2026-12-07 ---------------------------
+
+def test_revised_era_market_orders_close_at_1536():
+    assert is_order_type_permitted("MARKET", datetime(2026, 12, 7, 15, 35))
+    assert not is_order_type_permitted("MARKET", datetime(2026, 12, 7, 15, 36))
+
+
+def test_revised_era_stop_loss_is_allowed_in_continuous_trading_until_1530():
+    assert is_order_type_permitted("SL", datetime(2026, 12, 7, 15, 20))
+    assert not is_order_type_permitted("SL", datetime(2026, 12, 7, 15, 30))
+
+
+def test_revised_era_upstox_squareoff_is_1520():
+    assert latest_intraday_exit(date(2026, 12, 7)) == time(15, 20)
+    assert latest_intraday_exit(date(2026, 12, 4)) == MIS_SQUAREOFF
