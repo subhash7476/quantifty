@@ -409,3 +409,15 @@ def test_default_stop_file_is_the_module_constant_at_the_repo_root(tmp_path, mon
     spec.loader.exec_module(fresh)
     assert fresh.STOP_FILE == fresh.ROOT / "STOP"
     assert (fresh.ROOT / "core" / "options_wall").is_dir()
+
+
+def test_a_dte0_fly_squares_off_before_the_1530_expiring_index_close():
+    """From 2026-12-07 an expiring index contract stops at 15:30 on expiry day,
+    so a DTE-0 fly's 15:35 square-off would land after its legs stopped trading."""
+    ex = PaperExecutor(PaperConfig(wing_pct=0.03, squareoff="15:35"))
+    tue = date(2026, 12, 8)
+    assert ex._squareoff_time(tue, expiry=tue) == time(15, 28)
+    assert ex._squareoff_time(tue, expiry=date(2026, 12, 15)) == time(15, 35)
+    assert ex._squareoff_time(tue) == time(15, 35)
+    # The old era let an expiring contract run to 15:40.
+    assert ex._squareoff_time(date(2026, 9, 8), expiry=date(2026, 9, 8)) == time(15, 35)

@@ -165,15 +165,32 @@ def run(apply: bool, since: date | None = None) -> dict:
                 shutil.copy2(path, snapshot)
             total += mark_file(path, session, symbols)
             # mark_file() returns a delta, which is 0 for an already-marked
-            # file and for one nothing matched alike. Every post-CAS session
-            # with an auction carries carry-forward bars, so assert the total.
-            if (session_window("cash_auction", session) is not None
-                    and _synthetic_count(path) == 0):
+            # file and for one nothing matched alike, so assert the total. The
+            # assertion holds only where there is something to mark: from
+            # 2026-12-07 continuous trading runs to 15:30 and the store has no
+            # bars in the 15:30-15:40 auction, so a session with no zero-volume
+            # equity bar in its auction window has nothing to mark.
+            auction = session_window("cash_auction", session)
+            if (auction is not None and _synthetic_count(path) == 0
+                    and _zero_volume_auction_bars(path, auction) > 0):
                 unmarked.append(session.isoformat())
         touched += 1
     if unmarked:
         raise RuntimeError(f"no carry-forward bars marked on {unmarked}")
     return {"sessions": touched, "bars_flagged": total}
+
+
+def _zero_volume_auction_bars(path: Path, auction) -> int:
+    start, end = (t.hour * 60 + t.minute for t in auction)
+    con = duckdb.connect(str(path), read_only=True)
+    try:
+        return con.execute(
+            "SELECT count(*) FROM candles WHERE symbol LIKE ? AND volume = 0 "
+            "AND hour(timestamp) * 60 + minute(timestamp) >= ? "
+            "AND hour(timestamp) * 60 + minute(timestamp) < ?",
+            [f"{CAS_MARKABLE_PREFIX}%", start, end]).fetchone()[0]
+    finally:
+        con.close()
 
 
 def _synthetic_count(path: Path) -> int:
