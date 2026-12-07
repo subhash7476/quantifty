@@ -6,6 +6,15 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-07 — Revised CAS timetable (PRs #61, #62)
+
+From 2026-12-07 (SEBI Oct-2026 circular; Upstox notice 2026-12-03) `session_schedule` carries a third era, `CAS_REVISED`: Category I cash trades continuously to 15:30 again, the closing auction moves to 15:30–15:40 (market/limit orders 15:31–15:36), and derivatives run to 15:45. `cas_rules` moves the market-order cutoff to 15:36 and the MIS square-off to Upstox's 15:20 (#61 had Geojit's 15:15 and a 15:31 auction start; #62 corrected both — 15:31 would have left the first auction bar unmarked). Review fixes, same merge (`a3a04ac`):
+- **Expiring index contracts stop at 15:30 on their expiry day.** New `session_schedule.derivatives_close(on, expiring_index)`; Options Wall's square-off for a fly opened on expiry day is now 15:28, not 15:35.
+- **The CAS marker no longer fails on sessions with nothing to mark.** The 1m store ends at 15:29, before the new auction window, so `mark_synthetic_bars.run()` would have raised on every session from 12-07 and failed the nightly DownloadAll. It now asserts marks only when the auction window holds zero-volume `NSE_EQ` bars.
+- Tests for the revised era across schedule, order rules, marker and Options Wall.
+
+All pre-12-07 dates resolve exactly as before. Not yet modelled: expiry settlement on the 15:00–15:30 VWAP. *Ref:* `core/market/session_schedule.py`, `core/execution/equity/cas_rules.py`, `scripts/cas/mark_synthetic_bars.py`, `core/options_wall/paper_executor.py`, `docs/reports/ops_data/CAS_ADAPTATION_REGISTER.md` §R, `docs/reports/platform/PR61_PR62_CAS_REVISION_REVIEW_2026-12-07.md`
+
 ## 2026-10-18 — E008 window reset: no failed placement reported as placed, rejects closed, one `trades` row per position, N1
 
 The operator approved a NiftyShield execution-hash reset to close the open items that sit in hashed files.

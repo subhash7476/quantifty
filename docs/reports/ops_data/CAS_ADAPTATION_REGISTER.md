@@ -228,3 +228,37 @@ No `2026-08-25.duckdb` or `2026-08-26.duckdb` as of 2026-08-27; files stop at 20
 That memo's §3 stated the post-CAS 15:15–15:29 bars "reflect the disseminated indicative/auction values, not continuous trade." **The mechanism half of that sentence is wrong** and should be corrected: we hold no indicative data at all; those bars are aggregator carry-forward, and the move materializes as one discrete auction print.
 
 **The §3 table itself stands.** Pre-CAS the 15:29 close sat ~4 bp from the official close (measured in `A_INDEX_SLICE_CERTIFICATION.md`); post-CAS the 15:29 close *is* the auction close. So "15:14 close → session close" measures the same statistic across the boundary and the comparison remains valid. What changed is the decomposition: fifteen minutes of continuous drift became a single gap. §4.3's poller note should likewise be sharpened — the gap is not merely that we stop at 15:30, but that what we record from 15:15 onward is manufactured.
+
+---
+
+## R. Revision — revised CAS timetable from 2026-12-07
+
+**Source:** SEBI circular (Oct 2026) *Review of certain aspects of the Closing Auction Session, market timings and
+settlement methodology for derivatives contracts*; Upstox announcement 2026-12-03. Implemented in PRs #61/#62
+(merged 2026-12-07, `180401b`); review `docs/reports/platform/PR61_PR62_CAS_REVISION_REVIEW_2026-12-07.md`.
+
+| Item | 2026-08-03 era | From 2026-12-07 (`CAS_REVISED`) |
+|---|---|---|
+| Category I continuous trading | 09:15–15:15 | 09:15–**15:30** |
+| Category II continuous trading | 09:15–15:30 | unchanged |
+| Closing auction (`cash_auction`) | 15:15–15:35 | **15:30–15:40** |
+| Market + limit order entry | to 15:25 | 15:31–**15:36** |
+| Derivatives | to 15:40 | to **15:45** |
+| Expiring index F&O on its expiry day | to 15:40 | to **15:30** (`derivatives_close(on, expiring_index=True)`) |
+| Expiring F&O settlement | CAS close | **VWAP 15:00–15:30** — not modelled yet |
+| Broker MIS square-off | ~15:12 | **15:20** (Upstox, CAS and non-CAS alike) |
+
+What this changes in the repo, all resolved through `session_schedule` / `cas_rules` (no constants moved):
+
+- **Synthetic bars (A1).** The 15:15–15:27 halt is gone, so there are no carry-forward bars to mark from 12-07; the
+  1m store ends at 15:29, before the new auction window. `mark_synthetic_bars.run()` asserts marks only when the
+  auction window holds zero-volume `NSE_EQ` bars. If the live buffer ever carries stale-LTP bars at 15:30–15:39, they
+  are marked against the 15:29 anchor.
+- **Options Wall.** A fly opened on its expiry day (`min_dte = 0`) squares off by 15:28, before its legs stop at 15:30;
+  other flies keep the 15:35 square-off inside the 15:45 close. SENSEX expiries get the same 15:30 bound — the safe
+  side, since the Upstox notice covers NSE only.
+- **TS Basis Daily spot.** The continuous-close cutoff follows `cash_cat1`, so it moves 15:15 → 15:30 for formations from
+  12-07 — a construct change for those dates.
+- **Daily bar label.** `daily_bhavcopy.session_close_stamp` labels 15:40 from 12-07 (was 15:35).
+- **Still pre-revision:** `intraday_fees.py` re-exports the 15:12 `MIS_SQUAREOFF`; callers should use
+  `latest_intraday_exit()`.
