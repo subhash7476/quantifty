@@ -807,6 +807,86 @@ def test_spawn_grace_prevents_a_respawn_storm():
     assert spawned == ["session"]                 # still inside the grace window
 
 
+# --------------------------------------------------------------------------- #
+# Restart storm (2026-12-01 → 12-11): the wall poller was restarted every ~20 s,
+# about 1,000 times a session for eight sessions, and nothing reached the operator.
+# --------------------------------------------------------------------------- #
+
+def _storm(alive, **kw):
+    alerts = []
+    sup, spawned = _supervisor(alive, started={"wall_poller": None},
+                               spawn_grace_s=0.0, alert=alerts.append, **kw)
+    return sup, spawned, alerts
+
+
+def test_a_restart_storm_alerts_once_at_the_threshold():
+    sup, spawned, alerts = _storm({"wall_poller": False})
+    for _ in range(orch.RESTART_ALERT_AFTER - 1):
+        sup.tick()
+    assert alerts == []
+    sup.tick()
+    assert len(alerts) == 1
+    assert f"wall_poller restarted {orch.RESTART_ALERT_AFTER} times in a row" in alerts[0]
+    for _ in range(20):
+        sup.tick()
+    assert len(alerts) == 1                           # once per storm, not every tick
+    assert len(spawned) == orch.RESTART_ALERT_AFTER + 20   # the restarts go on
+
+
+def test_a_child_seen_alive_ends_the_streak_and_a_new_storm_alerts_again():
+    alive = {"wall_poller": False}
+    sup, _, alerts = _storm(alive)
+    for _ in range(orch.RESTART_ALERT_AFTER - 1):
+        sup.tick()
+    alive["wall_poller"] = True
+    sup.tick()                                        # it came up: the streak ends
+    alive["wall_poller"] = False
+    for _ in range(orch.RESTART_ALERT_AFTER - 1):
+        sup.tick()
+    assert alerts == []                               # never N in a row
+    sup.tick()
+    assert len(alerts) == 1
+
+
+def test_the_alert_goes_out_even_when_the_respawn_itself_fails():
+    """12-10: respawns failed with WinError 8 / 1450 (out of memory). A raising
+    spawn aborts the tick, so the alert cannot wait until after it."""
+    alerts = []
+
+    def failing_spawn(spec):
+        raise OSError(1450, "Insufficient system resources exist")
+
+    sup = orch.Supervisor(started={"wall_poller": None}, spawn=failing_spawn,
+                          child_alive=lambda spec: False, stopper=lambda spec, proc: None,
+                          spawn_grace_s=0.0, alert=alerts.append)
+    for _ in range(orch.RESTART_ALERT_AFTER):
+        with pytest.raises(OSError):
+            sup.tick()
+    assert len(alerts) == 1
+
+
+def test_a_failed_alert_does_not_stop_the_restart():
+    def broken(text):
+        raise RuntimeError("telegram unreachable")
+
+    sup, spawned = _supervisor({"wall_poller": False}, started={"wall_poller": None},
+                               spawn_grace_s=0.0, alert=broken)
+    for _ in range(orch.RESTART_ALERT_AFTER):
+        sup.tick()
+    assert len(spawned) == orch.RESTART_ALERT_AFTER
+
+
+def test_the_default_alert_is_the_eod_telegram_sender(monkeypatch):
+    from core.scheduler import eod_telegram
+    sent = []
+    monkeypatch.setattr(eod_telegram, "send_sync", sent.append)
+    sup, _ = _supervisor({"wall_poller": False}, started={"wall_poller": None},
+                         spawn_grace_s=0.0)
+    for _ in range(orch.RESTART_ALERT_AFTER):
+        sup.tick()
+    assert len(sent) == 1
+
+
 def test_first_tick_does_not_respawn_children_the_start_sequence_just_spawned():
     """2026-10-14: eod and wall_poller (natively locked, lock written seconds
     after start) were spawned by the start sequence and respawned by the very
