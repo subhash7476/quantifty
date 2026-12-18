@@ -6,6 +6,16 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-18 — STRADDLE-M10 counts regular sessions only; the November cycle stands on its 11-06 entry
+
+The frozen pre-registration (D10) counts regular sessions, and names the Sunday 2026-11-08 Muhurat as one that does not count. The code counted `trading_calendar.is_session`, which became True for that date when `6d55274` registered it on 2026-11-18. T-10 of the 2026-11-23 expiry then read 11-08 instead of 11-06.
+- **Nothing recorded is wrong.** The capture ran on 2026-11-06 (entry) and 2026-11-20 (exit), the dates the pre-registration pins. No cycle has been scored on the live store yet.
+- **What the old scorer would have done.** Run on store copies, it found no capture on 11-08 and recorded November as a void cycle: 0 % coverage, exit status 0. That would have extended the study window by a cycle.
+- **Fix.** `sessions_before` and `cycle_role` count `is_session` minus `SPECIAL_SESSIONS`. This also covers a weekday Muhurat; one is expected inside the October 2028 cycle. The scorer now refuses a cycle whose entry or exit capture is dated only on days other than T-10 or T-1.
+- `test_nov_expiry_counts_back_over_the_holidays`, failing on `main` since 11-18, passes.
+
+*Ref:* `scripts/research/options_seller_edge/straddle_cycle_capture.py`, `scripts/research/options_seller_edge/straddle_cycle_evaluate.py`, `tests/options_seller_edge/`, `docs/reports/strategies/STOCK_STRADDLE_M10_CHANGE_LOG.md` (M2, E2)
+
 ## 2026-12-18 — CAS re-mark applied: 1,279 MOTHERSON/CHOLAFIN bars flagged in the live 1m store
 
 - **Run.** `docs/reports/ops_data/CAS_REMARK_EQ_ISIN_PLAN_2026-12-18.md` was run from `F:\Nifty` at `0863ab1` (#65 and #66 merged), 19:44–19:45, copy-first. The baseline is `data/_baselines/cas_remark_eq_isin_2026-12-18`: 95 files, 825 MB.

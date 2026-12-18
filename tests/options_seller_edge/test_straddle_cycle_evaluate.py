@@ -247,6 +247,17 @@ def test_an_exit_captured_off_the_calendar_date_refuses_rather_than_falls_back(t
         ev.score_cycle(EXP, **kw)
 
 
+def test_a_dry_capture_is_scored_on_the_entry_date_it_is_given(tmp_path):
+    day = date(2026, 9, 28)                                              # a rehearsal, not a T-10
+    s = Store(tmp_path / "cap.duckdb")
+    s.run("dry-entry", day, "c-5", _chain("A", 100, [100]))
+    _futures(tmp_path / "f.duckdb", {"A": 70}, last=date(2026, 9, 25))
+    names, info = ev.score_cycle(EXP, dry=True, entry_only=True, entry_date=day, capture_db=s.path,
+                                 futures_db=str(tmp_path / "f.duckdb"))
+    assert info["void_reason"] is None
+    assert list(names.status) == ["eligible"]
+
+
 # ------------------------------------------------------------------ section 8
 
 def test_a_cycle_with_no_entry_capture_at_all_is_still_void(tmp_path):
