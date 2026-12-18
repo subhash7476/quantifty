@@ -264,12 +264,13 @@ python scripts/refresh_all_strategies.py --force --skip-carry --skip-ts-basis
 - The combo book's next cycle trades only formations after the last one it processed, so its history is untouched.
   Later formations read the corrected lookback.
 
-**Why it should not wait.** `--incremental` never recomputes 11-08's stored basis. The mispriced value therefore stays
-inside the 252-row lookback of every new formation for about a year, not only in the 27 formations measured here.
+**Why it should not wait.** `--incremental` computes each new formation's z from the stored `raw_ann_basis` and never
+recomputes 11-08's. The mispriced value therefore stays inside the 252-row lookback of every new formation for about a
+year, not only in the 27 formations measured here.
 
 **What has not been rehearsed.** The expected changes below come from a sequential recompute of z from the stored
 inputs, not from a run of the build. That recompute agrees with the stored z, within 1e-9, on 493,496 of the 494,791
-stored cells across the whole history. The other 1,295 are the six formations described above.
+stored cells across the whole history. The other 1,295 are the cells on the six formations described above.
 - A full build re-checks every post-CAS date, which `--incremental` never revisits. It stops on a name that has no
   continuous-session bar, and if it stops, the old store stays in place.
 - On the 2026-12-18 copies, every FUTSTK name on all 95 post-CAS dates maps to a 1m key. A rename since a date was
@@ -297,8 +298,16 @@ PY
 ```
 
 - **Basis:** expect it to move on 2026-11-08 only, for 170 names.
-- **z:** expect it to move on 11-08 (by up to about 4.2), by up to about 0.6 on 11-09 → 11-17, and by about 0.15
-  after that.
+- **z:** on the copies, stored against a sequential recompute with the corrected basis:
+
+  | Formations | Cells that move | Largest move |
+  |---|---|---|
+  | 11-08 | 166 | 4.15 |
+  | 11-09 → 11-17 (6) | all 1,295 | 0.49 |
+  | 11-18 → 12-17 (21) | 3,528 | 0.11 |
+  | Before 11-08 | none | — |
+
+  Formations built after 12-17 also hold 11-08 in their lookback, so expect them to move by similarly small amounts.
 - **Any other row:** a full rebuild recomputes every formation from today's inputs. A changed row elsewhere means an
   input changed after that formation was built. Look at it before relying on the new store.
 
