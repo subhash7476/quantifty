@@ -1,15 +1,16 @@
 """Populate `is_synthetic` for CAS auction-window carry-forward bars.
 
 Since 2026-08-03 the Upstox feed keeps broadcasting a stale LTP (with
-last-traded-quantity 0) through the 15:15-15:30 cash halt for Category I stocks.
+last-traded-quantity 0) through the closing auction for Category I stocks:
+15:15-15:35 until 2026-12-04, 15:30-15:40 from 2026-12-07.
 DBTickAggregator faithfully bars those ticks, producing O=H=L=C, volume=0 rows
 that look exactly like real data. The `is_synthetic` column already exists in
 the per-day store and was uniformly FALSE — the flag was lying, not missing.
 
 A bar is synthetic when, on a post-CAS session for a Category I symbol, it sits
 in the auction window with zero volume, zero range, and a close identical to the
-15:14 close. The auction print itself carries the whole auction volume and is
-never marked.
+close of the minute before the window (15:14, or 15:29 from 2026-12-07). The
+auction print itself carries the whole auction volume and is never marked.
 
 EQUITIES ONLY. The predicate discriminates on volume == 0, and NSE_INDEX symbols
 carry volume 0 on every bar of every session — applying it to an index would mark
@@ -98,10 +99,12 @@ def cat1_isin_symbols(session: date) -> set:
     """Category I membership on `session`, as NSE_EQ|<isin> store symbols."""
     master = duckdb.connect(str(MASTER_DB), read_only=True)
     try:
+        # EQ rows only: MOTHERSON and CHOLAFIN also list a debt (D1) ISIN
+        # under the same ticker, and the dict keeps whichever row comes last.
         ticker_to_isin = dict(
             master.execute(
                 "SELECT DISTINCT tradingsymbol, isin FROM instruments "
-                "WHERE isin IS NOT NULL AND isin <> ''"
+                "WHERE instrument_type = 'EQ' AND isin IS NOT NULL AND isin <> ''"
             ).fetchall()
         )
     finally:
@@ -165,11 +168,12 @@ def run(apply: bool, since: date | None = None) -> dict:
                 shutil.copy2(path, snapshot)
             total += mark_file(path, session, symbols)
             # mark_file() returns a delta, which is 0 for an already-marked
-            # file and for one nothing matched alike, so assert the total. The
-            # assertion holds only where there is something to mark: from
-            # 2026-12-07 continuous trading runs to 15:30 and the store has no
-            # bars in the 15:30-15:40 auction, so a session with no zero-volume
-            # equity bar in its auction window has nothing to mark.
+            # file and for one nothing matched alike, so assert the total, but
+            # only where the auction window holds a zero-volume equity bar: a
+            # session without one has nothing to mark. That is not the
+            # revised era's norm. From 2026-12-07 Category I names trade to
+            # 15:29, carry flat zero-volume bars from 15:30, and print the
+            # auction at 15:38/39.
             auction = session_window("cash_auction", session)
             if (auction is not None and _synthetic_count(path) == 0
                     and _zero_volume_auction_bars(path, auction) > 0):

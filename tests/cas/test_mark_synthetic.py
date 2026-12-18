@@ -1,3 +1,4 @@
+import itertools
 from datetime import date, datetime
 
 import duckdb
@@ -169,8 +170,10 @@ def _category_and_master(tmp_path, monkeypatch, category, master):
     cat.executemany("INSERT INTO cas_category VALUES (?, ?, ?)", category)
     cat.close()
     m = duckdb.connect(str(tmp_path / "master.duckdb"))
-    m.execute("CREATE TABLE instruments (tradingsymbol VARCHAR, isin VARCHAR)")
-    m.executemany("INSERT INTO instruments VALUES (?, ?)", master)
+    m.execute("CREATE TABLE instruments (tradingsymbol VARCHAR, isin VARCHAR, "
+              "instrument_type VARCHAR)")
+    m.executemany("INSERT INTO instruments VALUES (?, ?, ?)",
+                  [row if len(row) == 3 else (*row, "EQ") for row in master])
     m.close()
     monkeypatch.setattr(marker, "CATEGORY_DB", tmp_path / "cat.duckdb")
     monkeypatch.setattr(marker, "MASTER_DB", tmp_path / "master.duckdb")
@@ -197,9 +200,30 @@ def test_a_cat1_ticker_missing_from_the_master_is_an_error(tmp_path, monkeypatch
         marker.cat1_isin_symbols(on)
 
 
+def test_a_ticker_with_an_eq_and_a_d1_isin_maps_to_the_eq_one(tmp_path, monkeypatch):
+    """MOTHERSON and CHOLAFIN also carry a debt (D1) ISIN in the master. When
+    SELECT DISTINCT returned the D1 row last, the name mapped to it and that
+    session's carry-forward bars went unmarked: 1,251 bars on 79 of 95 post-CAS
+    sessions (docs/reports/ops_data/CAS_REMARK_EQ_ISIN_PLAN_2026-12-18.md).
+    DISTINCT returns rows in hash order, not insertion order, so every row
+    order is tried."""
+    on = date(2026, 12, 17)
+    rows = [("MOTHERSON", "INE775A01035", "EQ"), ("MOTHERSON", "INE775A08105", "D1"),
+            ("CHOLAFIN", "INE121A01024", "EQ"), ("CHOLAFIN", "INE121A08PJ0", "D1")]
+    for i, order in enumerate(itertools.permutations(rows)):
+        run_dir = tmp_path / str(i)
+        run_dir.mkdir()
+        _category_and_master(run_dir, monkeypatch,
+                             [("MOTHERSON", on, on), ("CHOLAFIN", on, on)], list(order))
+
+        assert marker.cat1_isin_symbols(on) == {
+            "NSE_EQ|INE775A01035", "NSE_EQ|INE121A01024"}, order
+
+
 def test_a_revised_era_session_with_no_auction_bars_is_not_an_error(tmp_path, monkeypatch):
     """From 2026-12-07 the auction sits at 15:30-15:40, after the continuous
-    close, and the 1m store ends at 15:29. Nothing to mark is not a failure."""
+    close. A session whose store holds no bar in that window has nothing to
+    mark, and nothing to mark is not a failure."""
     session = date(2026, 12, 7)
     _make_file(tmp_path, session, [
         (SYM, datetime(2026, 12, 7, 15, 28), 1305.0, 1305.1, 1302.9, 1304.1, 6894),
@@ -212,8 +236,9 @@ def test_a_revised_era_session_with_no_auction_bars_is_not_an_error(tmp_path, mo
 
 
 def test_revised_era_carry_forward_bars_are_marked_from_1530(tmp_path):
-    """If the auction minutes do carry stale-LTP bars, the 15:30 bar is the
-    first of them and 15:29 is the anchor."""
+    """The revised-era store carries the auction tail: flat zero-volume bars
+    from 15:30, then the print at 15:38/39. The 15:30 bar is the first
+    carry-forward bar and 15:29 is the anchor."""
     session = date(2026, 12, 7)
     path = _make_file(tmp_path, session, [
         (SYM, datetime(2026, 12, 7, 15, 29), 1304.1, 1304.5, 1304.0, 1304.2, 377584),
