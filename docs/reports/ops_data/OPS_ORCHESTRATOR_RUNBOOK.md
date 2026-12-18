@@ -80,6 +80,13 @@ and the non-zero-exit Telegram alert names both files. It covers the orchestrato
 only: children it spawns (flask, ingestor, poller, session, …) write to their own logs.
 Files are not pruned.
 
+**Restart alert.** The orchestrator restarts a dead child on every tick, logging
+`child <name> is not alive — restart #N` to its own log. On the fifth restart in a row
+without the child being seen alive it sends one Telegram alert naming the child, and
+the restarts continue. A tick that finds the child alive ends the streak, so a later
+storm alerts again. Before this alert existed, the wall poller was restarted about 1,000
+times a day from 2026-12-01 to 12-11 and nothing was sent.
+
 When the token is stale the orchestrator uses Upstox's **Access Token Request** flow
 (`scripts/ops/token_approval.py`): it starts a one-route listener on 127.0.0.1:5055,
 opens the ngrok tunnel, proves the public URL reaches the listener, and only then asks

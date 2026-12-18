@@ -42,6 +42,8 @@ sys.path.insert(0, str(ROOT))
 
 import duckdb  # noqa: E402
 
+from scripts.ops import pidfile  # noqa: E402
+
 LIVE_BUFFER = ROOT / "data" / "live_buffer"
 OPTIONS = ROOT / "data" / "options"
 WALL_SNAPSHOTS = OPTIONS / "wall_chain_snapshots"
@@ -51,43 +53,14 @@ WALL_SNAPSHOTS = OPTIONS / "wall_chain_snapshots"
 PID_FILES = (OPTIONS / "wall_poller.pid", OPTIONS / "chain_poller.pid")
 
 
-def _pid_alive(pid: int) -> bool:
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
-
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        STILL_ACTIVE = 259
-        k32 = ctypes.windll.kernel32
-        handle = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if not handle:
-            return False
-        try:
-            code = wintypes.DWORD()
-            if k32.GetExitCodeProcess(handle, ctypes.byref(code)):
-                return code.value == STILL_ACTIVE
-            return False
-        finally:
-            k32.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
-
-
 def live_writers() -> List[str]:
     """Names of writers still running. Checked immediately before every swap."""
     alive = []
     for pid_path in PID_FILES:
-        if not pid_path.exists():
-            continue
-        try:
-            pid = int(pid_path.read_text(encoding="utf-8").strip())
-        except (ValueError, OSError):
-            continue
-        if _pid_alive(pid):
-            alive.append(f"{pid_path.name} (pid {pid})")
+        # By identity, not bare PID: a lock outliving its writer names a PID that
+        # Windows hands to anything, which would block compaction indefinitely.
+        if pidfile.lock_alive(pid_path):
+            alive.append(f"{pid_path.name} (pid {pidfile.read_pid(pid_path)})")
     # the ingestor owns the live buffer but writes no pid file — look for it
     if os.name == "nt":
         import subprocess

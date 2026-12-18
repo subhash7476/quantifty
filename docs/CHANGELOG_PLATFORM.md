@@ -6,6 +6,20 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-18 — Options Wall outage fixes: recycled-PID locks, restart-storm alert, expiry-aware marks
+
+After an unclean reboot on 2026-12-01 the wall poller stayed down for eight sessions (12-01 → 12-11) and no alert was sent. The first session back then closed two orphaned flies at prices from other contracts. Three fixes:
+- **A recycled PID no longer holds the wall poller's lock.** The stale `data/options/wall_poller.pid` named PID 2340, which a post-boot process held. The orchestrator's rule, `pidfile.lock_alive` (the PID is alive *and* its process started before the lock was written), read the lock as stale and respawned the poller. The poller's own bare PID check read it as held, so every copy refused to start. `WallPoller._acquire_lock` now uses `pidfile.acquire_lock`, so the two cannot disagree. `purge_synthetic_rows.py` and `compact_duckdb_stores.py` check the lock the same way. The chain poller, EOD worker, ingestor and `ts_combo` already did.
+- **A restart storm sends one alert.** `Supervisor.tick` logged `restart #N` about 1,000 times a day and sent nothing. The fifth restart in a row without the child being seen alive (`RESTART_ALERT_AFTER`) now sends one Telegram alert through `eod_telegram.send_sync`. The alert goes out before the respawn, which itself failed with WinError 8/1450 on 12-10. A tick that finds the child alive ends the streak.
+- **A fly is never marked on another expiry's chain.** `_mids` keyed quotes by strike and type alone. On 12-14, trades 133 (NIFTY, expiry 12-01) and 131 (SENSEX, expiry 12-03) were "time-stopped" at their strikes on the 12-15 and 12-17 chains. Quotes are now filtered to the fly's own expiry, and a fly with none in the chain is held unmarked. A fly past its expiry closes at the first cycle as `expired_unsettled`: its exit time is the expiry's derivatives close, and its mark, fees and P&L stay NULL. The operator restates it from the settlement price.
+
+Trades 131 and 133 are left as recorded: restating them is the operator's decision. Not fixed:
+- If the hardware clock comes back slow after a reboot (about 45 min on 12-01), a process started before the clock is corrected records an early start time. A lock written within that margin before the crash can then read a recycled PID as alive, and both sides adopt it silently. The lock file records no process start time.
+- A child that crash-loops but stays up long enough for one tick to see it alive resets its streak each time, so it never alerts.
+- A fly whose contract's expiry date changes after entry, such as an expiry moved by a holiday announced at short notice, finds no quote of its stored expiry. It is held unmarked and closes `expired_unsettled`.
+
+*Ref:* `core/options_wall/poller.py`, `core/options_wall/paper_executor.py`, `scripts/ops/orchestrator.py`, `scripts/options_wall/purge_synthetic_rows.py`, `scripts/ops/compact_duckdb_stores.py`, `docs/guides/OPTIONS_WALL.md`, `docs/superpowers/specs/2026-08-14-options-wall-paper-pilot-design.md` §5/§7/§13
+
 ## 2026-12-07 — Revised CAS timetable (PRs #61, #62)
 
 From 2026-12-07 (SEBI Oct-2026 circular; Upstox notice 2026-12-03) `session_schedule` carries a third era, `CAS_REVISED`: Category I cash trades continuously to 15:30 again, the closing auction moves to 15:30–15:40 (market/limit orders 15:31–15:36), and derivatives run to 15:45. `cas_rules` moves the market-order cutoff to 15:36 and the MIS square-off to Upstox's 15:20 (#61 had Geojit's 15:15 and a 15:31 auction start; #62 corrected both — 15:31 would have left the first auction bar unmarked). Review fixes, same merge (`a3a04ac`):

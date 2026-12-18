@@ -113,34 +113,6 @@ def _token_ok() -> bool:
     return bool(credentials.has_upstox_token and not credentials.is_token_expired)
 
 
-def _pid_alive(pid: int) -> bool:
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
-        if hasattr(ctypes, "windll"):
-            # OpenProcess succeeds on an exited process whose object lingers
-            # while any handle to it is held, so it read a dead poller as alive:
-            # the orchestrator (pidfile.pid_alive, exit-code based) respawned it
-            # and every respawn refused to start (2026-09-11). Same test as the
-            # orchestrator, or the two disagree.
-            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-            STILL_ACTIVE = 259
-            handle = ctypes.windll.kernel32.OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-            if not handle:
-                return False
-            exit_code = wintypes.DWORD()
-            ok = ctypes.windll.kernel32.GetExitCodeProcess(
-                handle, ctypes.byref(exit_code))
-            ctypes.windll.kernel32.CloseHandle(handle)
-            return bool(ok) and exit_code.value == STILL_ACTIVE
-    try:
-        os.kill(pid, 0)
-        return True
-    except (ProcessLookupError, PermissionError, OSError):
-        return False
-
-
 class WallPoller:
     """Long-running, accumulating writer of `wall_chain_snapshots.duckdb`."""
 
@@ -172,17 +144,21 @@ class WallPoller:
         self._health = StepHealth()
 
     def _acquire_lock(self) -> bool:
-        if self._pid_path.exists():
-            try:
-                pid = int(self._pid_path.read_text(encoding="utf-8").strip())
-            except (ValueError, OSError):
-                pid = None
-            if pid is not None and _pid_alive(pid):
-                logger.error("another WallPoller is already running (PID %s); "
-                             "refusing to start", pid)
-                return False
-        self._pid_path.parent.mkdir(parents=True, exist_ok=True)
-        self._pid_path.write_text(str(os.getpid()), encoding="utf-8")
+        # The orchestrator's own rule (pidfile.lock_alive), so the two cannot
+        # disagree: a process created after the lock was written holds a recycled
+        # PID. After the 2026-12-01 unclean reboot the orchestrator read the lock
+        # (PID 2340, now an unrelated process) as stale and respawned the poller
+        # every 20 s, while a bare liveness test here read it as held and refused
+        # for eight sessions. Imported here: nothing else in core imports scripts.
+        from scripts.ops import pidfile
+        held_by = pidfile.read_pid(self._pid_path)
+        if not pidfile.acquire_lock(self._pid_path):
+            logger.error("another WallPoller is already running (PID %s); "
+                         "refusing to start", held_by)
+            return False
+        if held_by is not None:
+            logger.warning("reclaimed a stale lock naming PID %s", held_by)
+        logger.info("wall poller running as PID %s", os.getpid())
         return True
 
     def _release_lock(self) -> None:

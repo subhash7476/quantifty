@@ -108,7 +108,8 @@ def child_alive(spec: ChildSpec) -> bool:
     pid = _published_pid(spec)
     if pid is None:
         return lock is not None and pidfile.lock_alive(lock) and _status_fresh(spec)
-    return pidfile.pid_alive(pid) and _status_fresh(spec)
+    return (pidfile.pid_alive(pid) and _status_fresh(spec)
+            and _started_before_status(spec, pid))
 
 
 def spawn(spec: ChildSpec, *, popen: Callable = subprocess.Popen):
@@ -478,9 +479,10 @@ def _release_native_lock_when_dead(spec: ChildSpec, pid: Optional[int], *,
                                    clock: Callable[[], float] = time.monotonic) -> None:
     """Remove a natively locked child's lock once its process is gone.
 
-    A terminated child never removes its own lock, and the Options-Wall poller's
-    lock check is a bare pid-alive test, so a stale lock blocks its restart once
-    Windows recycles the pid. release_lock only unlinks a lock naming `pid`.
+    A terminated child never removes its own lock. Every holder's check now reads
+    a recycled pid as stale (pidfile.lock_alive), but that rests on the clock, so
+    a dead child's lock is still removed. release_lock only unlinks a lock naming
+    `pid`.
     """
     if pid is None:
         return
@@ -489,16 +491,30 @@ def _release_native_lock_when_dead(spec: ChildSpec, pid: Optional[int], *,
         pidfile.release_lock(spec.native_lock, pid)
 
 
+# Restarts in a row with no tick between them that found the child alive. The
+# wall poller was restarted ~1,000 times a session from 2026-12-01 to 12-11 and
+# nothing reached the operator; one alert per streak, never one per restart.
+RESTART_ALERT_AFTER = 5
+
+
+def _send_alert(text: str) -> None:
+    from core.scheduler.eod_telegram import send_sync
+    send_sync(text)
+
+
 class Supervisor:
     def __init__(self, *, started: dict, spawn=spawn, child_alive=child_alive,
                  stopper=stop_child, backoff_cap_s: float = 30.0,
-                 spawn_grace_s: float = 20.0):
+                 spawn_grace_s: float = 20.0,
+                 alert: Callable[[str], None] = _send_alert):
         self._started = started
         self._spawn = spawn
         self._child_alive = child_alive
         self._stopper = stopper
         self._backoff_cap = backoff_cap_s
         self._fails: dict = {}
+        self._alert = alert
+        self._streak: dict = {}
         # Liveness is now read from the lock rather than a proc handle, so a
         # child that has not yet written its lock would read as dead and be
         # respawned in a loop. Hold off for one grace window after spawning.
@@ -532,6 +548,7 @@ class Supervisor:
         for name in list(self._started):
             spec = CHILDREN[name]
             if self._child_alive(spec):
+                self._streak.pop(name, None)
                 continue
             # Liveness is the child's LOCK, not our proc handle: an adopted child
             # has no handle, and a child that exits CLEANLY leaves poll() == 0,
@@ -541,10 +558,21 @@ class Supervisor:
             if self._in_spawn_grace(name):
                 continue        # just spawned; its lock may not be written yet
             self._fails[name] = self._fails.get(name, 0) + 1
+            self._streak[name] = self._streak.get(name, 0) + 1
             _logger.error("child %s is not alive — restart #%d", name,
                           self._fails[name])
+            if self._streak[name] == RESTART_ALERT_AFTER:
+                self._alert_storm(name)     # before the spawn: it can raise (12-10)
             self._started[name] = self._spawn(spec)
             self._spawned_at[name] = time.monotonic()
+
+    def _alert_storm(self, name: str) -> None:
+        text = (f"ORCHESTRATOR: {name} restarted {self._streak[name]} times in a row "
+                f"without coming up. The restarts continue; check its log.")
+        try:
+            self._alert(text)
+        except Exception:  # noqa: BLE001 — a failed alert must not stop the restart
+            _logger.exception("restart alert for %s failed", name)
 
     def _in_spawn_grace(self, name: str) -> bool:
         at = self._spawned_at.get(name)

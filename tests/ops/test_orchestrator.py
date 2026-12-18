@@ -414,8 +414,8 @@ def test_stop_never_kills_a_recycled_pid(stop_env, monkeypatch):
 
 
 def test_stop_child_releases_a_native_lock_once_the_child_is_dead(monkeypatch, tmp_path):
-    # Covers every shutdown path (a stop request, 15:50, Ctrl+C, the sweep): the
-    # wall poller's own lock check is a bare pid-alive test.
+    # Covers every shutdown path (a stop request, 15:50, Ctrl+C, the sweep): a
+    # dead child's lock goes, so its recycled pid is never read as the child.
     lock = tmp_path / "wall_poller.pid"
     pidfile.write_pid(lock, 4321)
     spec = orch.ChildSpec(name="wall_poller", argv=[], native_lock=lock)
@@ -713,6 +713,19 @@ def test_child_alive_trusts_the_published_pid_over_a_clobbered_pidfile(tmp_path)
     assert orch.child_alive(spec) is True
 
 
+def test_child_alive_false_when_the_published_pid_was_recycled_after_the_last_status_write(
+        tmp_path, monkeypatch):
+    """ts_combo is natively locked but read through the pid it publishes. A
+    process created after the child's last status write is not the child: the
+    rule pidfile.lock_alive applies to locks, and _sweep_pid already applies."""
+    status = _status(tmp_path / "status.json", 5.0, pid=os.getpid())
+    spec = orch.ChildSpec(name="ts_combo", argv=[], native_lock=tmp_path / "combo.pid",
+                          status_path=status, status_max_age_s=300.0)
+    written = status.stat().st_mtime
+    monkeypatch.setattr(orch.pidfile, "process_started_at", lambda pid: written + 60)
+    assert orch.child_alive(spec) is False
+
+
 def test_child_alive_false_when_the_published_pid_is_dead(tmp_path):
     """The mirror: a fresh heartbeat from a child that has since exited is dead,
     even if the pidfile's PID was recycled by another live process."""
@@ -792,6 +805,86 @@ def test_spawn_grace_prevents_a_respawn_storm():
     sup.tick()
     sup.tick()
     assert spawned == ["session"]                 # still inside the grace window
+
+
+# --------------------------------------------------------------------------- #
+# Restart storm (2026-12-01 → 12-11): the wall poller was restarted every ~20 s,
+# about 1,000 times a session for eight sessions, and nothing reached the operator.
+# --------------------------------------------------------------------------- #
+
+def _storm(alive, **kw):
+    alerts = []
+    sup, spawned = _supervisor(alive, started={"wall_poller": None},
+                               spawn_grace_s=0.0, alert=alerts.append, **kw)
+    return sup, spawned, alerts
+
+
+def test_a_restart_storm_alerts_once_at_the_threshold():
+    sup, spawned, alerts = _storm({"wall_poller": False})
+    for _ in range(orch.RESTART_ALERT_AFTER - 1):
+        sup.tick()
+    assert alerts == []
+    sup.tick()
+    assert len(alerts) == 1
+    assert f"wall_poller restarted {orch.RESTART_ALERT_AFTER} times in a row" in alerts[0]
+    for _ in range(20):
+        sup.tick()
+    assert len(alerts) == 1                           # once per storm, not every tick
+    assert len(spawned) == orch.RESTART_ALERT_AFTER + 20   # the restarts go on
+
+
+def test_a_child_seen_alive_ends_the_streak_and_a_new_storm_alerts_again():
+    alive = {"wall_poller": False}
+    sup, _, alerts = _storm(alive)
+    for _ in range(orch.RESTART_ALERT_AFTER - 1):
+        sup.tick()
+    alive["wall_poller"] = True
+    sup.tick()                                        # it came up: the streak ends
+    alive["wall_poller"] = False
+    for _ in range(orch.RESTART_ALERT_AFTER - 1):
+        sup.tick()
+    assert alerts == []                               # never N in a row
+    sup.tick()
+    assert len(alerts) == 1
+
+
+def test_the_alert_goes_out_even_when_the_respawn_itself_fails():
+    """12-10: respawns failed with WinError 8 / 1450 (out of memory). A raising
+    spawn aborts the tick, so the alert cannot wait until after it."""
+    alerts = []
+
+    def failing_spawn(spec):
+        raise OSError(1450, "Insufficient system resources exist")
+
+    sup = orch.Supervisor(started={"wall_poller": None}, spawn=failing_spawn,
+                          child_alive=lambda spec: False, stopper=lambda spec, proc: None,
+                          spawn_grace_s=0.0, alert=alerts.append)
+    for _ in range(orch.RESTART_ALERT_AFTER):
+        with pytest.raises(OSError):
+            sup.tick()
+    assert len(alerts) == 1
+
+
+def test_a_failed_alert_does_not_stop_the_restart():
+    def broken(text):
+        raise RuntimeError("telegram unreachable")
+
+    sup, spawned = _supervisor({"wall_poller": False}, started={"wall_poller": None},
+                               spawn_grace_s=0.0, alert=broken)
+    for _ in range(orch.RESTART_ALERT_AFTER):
+        sup.tick()
+    assert len(spawned) == orch.RESTART_ALERT_AFTER
+
+
+def test_the_default_alert_is_the_eod_telegram_sender(monkeypatch):
+    from core.scheduler import eod_telegram
+    sent = []
+    monkeypatch.setattr(eod_telegram, "send_sync", sent.append)
+    sup, _ = _supervisor({"wall_poller": False}, started={"wall_poller": None},
+                         spawn_grace_s=0.0)
+    for _ in range(orch.RESTART_ALERT_AFTER):
+        sup.tick()
+    assert len(sent) == 1
 
 
 def test_first_tick_does_not_respawn_children_the_start_sequence_just_spawned():

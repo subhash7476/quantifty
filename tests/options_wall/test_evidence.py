@@ -52,3 +52,27 @@ def test_open_trades_excluded(tmp_path):
     pers.open_paper_trade(SYM, "2026-09-10", _fly(),
                           datetime(2026, 9, 8, 10, 0), db_path=db)
     assert evidence.evidence_summary("NIFTY", db_path=db)["n_closed"] == 0
+
+
+def test_an_expired_unsettled_trade_is_counted_but_adds_no_pnl(tmp_path):
+    """A fly carried past its expiry closes with NULL mark, fees and P&L
+    (paper_executor._settle_expired). It is the first exit reason whose
+    aggregates can all be empty, and the report must still render it."""
+    from core.options_wall.paper_executor import EXPIRED_UNSETTLED
+    from scripts.options_wall.evidence_report import _table
+    db = tmp_path / "results.duckdb"
+    _open_close(db, datetime(2026, 9, 8, 10, 0), net_pnl=100.0, reason="tp", rom=0.1)
+    tid = pers.open_paper_trade(SYM, "2026-09-10", _fly(),
+                                datetime(2026, 9, 9, 10, 0), db_path=db)
+    pers.close_paper_trade(tid, datetime(2026, 9, 10, 15, 40), exit_mark=None,
+                           exit_fees=None, gross_pnl=None, net_pnl=None,
+                           exit_reason=EXPIRED_UNSETTLED, db_path=db)
+
+    s = evidence.evidence_summary("NIFTY", db_path=db)
+    assert s["overall"]["n"] == 2
+    assert (s["overall"]["total_net"], s["overall"]["win_rate"]) == (100.0, 1.0)
+    assert s["by_exit_reason"][EXPIRED_UNSETTLED] == {
+        "n": 1, "wins": 0, "win_rate": None, "total_net": 0.0,
+        "avg_net": None, "avg_rom": None}
+    rows = _table("By exit reason", s["by_exit_reason"]).splitlines()
+    assert f"| {EXPIRED_UNSETTLED} | 1 | -- | ₹0 | -- | -- |" in rows
