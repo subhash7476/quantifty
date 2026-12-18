@@ -337,7 +337,10 @@ It covers:
   Do this in December.
 - **Special sessions** (Diwali Muhurat) must be added before they happen. Put the
   hours in `SPECIAL_SESSIONS` in `core/market/session_schedule.py`; otherwise the day
-  gets the normal schedule (derivatives 09:15–15:40). If the session falls on a
+  gets the normal schedule (derivatives 09:15–15:40). A session from 2026-08-03 on
+  closes through the closing auction, so register it with `_special_cas()`, with the
+  auction and closing times from NSE's circulars, not with `_special()`; a test fails
+  on a post-CAS entry that has no auction. If the session falls on a
   weekend, also add the date to `ADDITIONAL_SESSIONS` in
   `core/market/trading_calendar.py`; otherwise it is not a session at all and the
   scheduled jobs skip it.

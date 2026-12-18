@@ -247,3 +247,24 @@ def test_revised_era_carry_forward_bars_are_marked_from_1530(tmp_path):
     ])
 
     assert mark_file(path, session, {SYM}) == 2
+
+
+def test_the_2026_muhurat_carry_forward_bars_are_marked(tmp_path):
+    """MOTHERSON on 2026-11-08: flat at the 15:14 close, zero volume, from 15:15
+    to 15:28, then the auction print at 15:29. The special session runs 14:20 on,
+    so 15:14 is its last continuous minute, as on any 2026-08-03-era day."""
+    session = date(2026, 11, 8)
+    bars = [(SYM, datetime(2026, 11, 8, 14, 20), 159.5, 159.8, 159.2, 159.6, 120411),
+            (SYM, datetime(2026, 11, 8, 15, 14), 159.03, 159.3, 159.03, 159.3, 38961)]
+    bars += [(SYM, datetime(2026, 11, 8, 15, m), 159.3, 159.3, 159.3, 159.3, 0)
+             for m in range(15, 29)]
+    bars.append((SYM, datetime(2026, 11, 8, 15, 29), 159.4, 159.4, 159.4, 159.4, 31738))
+    path = _make_file(tmp_path, session, bars)
+
+    assert mark_file(path, session, {SYM}) == 14
+
+    con = duckdb.connect(str(path), read_only=True)
+    flagged = [r[0].minute for r in con.execute(
+        "SELECT timestamp FROM candles WHERE is_synthetic ORDER BY timestamp").fetchall()]
+    con.close()
+    assert flagged == list(range(15, 29))

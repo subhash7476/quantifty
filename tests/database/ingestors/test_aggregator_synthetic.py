@@ -30,6 +30,16 @@ def test_pre_cas_zero_volume_bar_is_not_carry_forward():
     )
 
 
+def test_the_2026_muhurat_auction_window_holds_carry_forward_bars():
+    # MOTHERSON sat flat at 159.30 with no volume from 15:15 and printed 159.40 at 15:29.
+    assert is_carry_forward(
+        EQ, datetime(2026, 11, 8, 15, 20), 159.3, 159.3, 159.3, 159.3, 0
+    )
+    assert not is_carry_forward(
+        EQ, datetime(2026, 11, 8, 15, 29), 159.4, 159.4, 159.4, 159.4, 31738
+    )
+
+
 def test_index_bars_are_never_marked_because_index_volume_is_always_zero():
     # Nifty 50's real closing value on 2026-08-04 sits at 15:29 as a flat,
     # zero-volume bar. An unscoped predicate would destroy it.
