@@ -108,7 +108,8 @@ def child_alive(spec: ChildSpec) -> bool:
     pid = _published_pid(spec)
     if pid is None:
         return lock is not None and pidfile.lock_alive(lock) and _status_fresh(spec)
-    return pidfile.pid_alive(pid) and _status_fresh(spec)
+    return (pidfile.pid_alive(pid) and _status_fresh(spec)
+            and _started_before_status(spec, pid))
 
 
 def spawn(spec: ChildSpec, *, popen: Callable = subprocess.Popen):
@@ -478,9 +479,10 @@ def _release_native_lock_when_dead(spec: ChildSpec, pid: Optional[int], *,
                                    clock: Callable[[], float] = time.monotonic) -> None:
     """Remove a natively locked child's lock once its process is gone.
 
-    A terminated child never removes its own lock, and the Options-Wall poller's
-    lock check is a bare pid-alive test, so a stale lock blocks its restart once
-    Windows recycles the pid. release_lock only unlinks a lock naming `pid`.
+    A terminated child never removes its own lock. Every holder's check now reads
+    a recycled pid as stale (pidfile.lock_alive), but that rests on the clock, so
+    a dead child's lock is still removed. release_lock only unlinks a lock naming
+    `pid`.
     """
     if pid is None:
         return

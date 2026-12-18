@@ -27,18 +27,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import duckdb  # noqa: E402
 
 from core.options_wall import persistence as pers  # noqa: E402
-from core.options_wall.poller import _pid_alive  # noqa: E402
+from scripts.ops import pidfile  # noqa: E402
 
 PID_PATH = Path("data/options/wall_poller.pid")
 
 
 def _poller_alive() -> bool:
-    if not PID_PATH.exists():
-        return False
-    try:
-        return _pid_alive(int(PID_PATH.read_text(encoding="utf-8").strip()))
-    except (ValueError, OSError):
-        return False
+    return pidfile.lock_alive(PID_PATH)
 
 
 def main() -> int:

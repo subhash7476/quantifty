@@ -414,8 +414,8 @@ def test_stop_never_kills_a_recycled_pid(stop_env, monkeypatch):
 
 
 def test_stop_child_releases_a_native_lock_once_the_child_is_dead(monkeypatch, tmp_path):
-    # Covers every shutdown path (a stop request, 15:50, Ctrl+C, the sweep): the
-    # wall poller's own lock check is a bare pid-alive test.
+    # Covers every shutdown path (a stop request, 15:50, Ctrl+C, the sweep): a
+    # dead child's lock goes, so its recycled pid is never read as the child.
     lock = tmp_path / "wall_poller.pid"
     pidfile.write_pid(lock, 4321)
     spec = orch.ChildSpec(name="wall_poller", argv=[], native_lock=lock)
@@ -711,6 +711,19 @@ def test_child_alive_trusts_the_published_pid_over_a_clobbered_pidfile(tmp_path)
     spec = orch.ChildSpec(name="ingestor", argv=[], pid_path=pidp,
                           status_path=_status(tmp_path / "s.json", 1.0, pid=os.getpid()))
     assert orch.child_alive(spec) is True
+
+
+def test_child_alive_false_when_the_published_pid_was_recycled_after_the_last_status_write(
+        tmp_path, monkeypatch):
+    """ts_combo is natively locked but read through the pid it publishes. A
+    process created after the child's last status write is not the child: the
+    rule pidfile.lock_alive applies to locks, and _sweep_pid already applies."""
+    status = _status(tmp_path / "status.json", 5.0, pid=os.getpid())
+    spec = orch.ChildSpec(name="ts_combo", argv=[], native_lock=tmp_path / "combo.pid",
+                          status_path=status, status_max_age_s=300.0)
+    written = status.stat().st_mtime
+    monkeypatch.setattr(orch.pidfile, "process_started_at", lambda pid: written + 60)
+    assert orch.child_alive(spec) is False
 
 
 def test_child_alive_false_when_the_published_pid_is_dead(tmp_path):
