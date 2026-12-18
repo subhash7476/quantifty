@@ -277,6 +277,9 @@ console while `start` holds the first.
 - Poll each managed child's liveness on a tick (e.g. 5s).
 - A dead child (that we started and did not intend to stop) → restart with capped
   exponential backoff, re-checking the child's own lock first so we never double-spawn.
+  *As built (noted 2026-12-18):* the fifth restart in a row without the child being
+  seen alive sends one Telegram alert (`RESTART_ALERT_AFTER`), and the restarts
+  continue. A tick that finds the child alive resets the count.
 - Surface a compact status line / write `data/ops/orchestrator_status.json` for the
   dashboard.
 - **Token expiry mid-session** (~22h; rare within a window): ingestor/poller already

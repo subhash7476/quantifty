@@ -74,6 +74,15 @@ the farm list's badge shows **Kill switch** instead of **Tradeable**.
 | Stop-loss | unrealized P&L ≤ −**50 % of max loss** (max loss = wing width × qty − credit) |
 | Time stop | on the **last regular session before expiry**, counted on the trading calendar, at 15:35, capped 2 min before the derivatives close. That is the Friday for a Monday expiry, and a session earlier when that day is a holiday or a special session (a Muhurat or a special Saturday). A weekend session is never seen (the poller does not run on weekends), an evening one falls outside the stack's hours, and an afternoon weekday one is a thin one-hour window; in every case the stop takes the previous regular close, one session early, which is the safe side. A fly still open on expiry day, for example because the poller was down on the stop day, closes at the same time that day. For an expiry past the calendar's coverage, the stop falls back to the last weekday before expiry, without checking holidays, and logs a warning |
 | Manual | close button on the dashboard (`data/options/close_requests/`) |
+| Expired, unsettled | a fly still open **after** its expiry day closes at the first cycle, at any hour, as `expired_unsettled`. Only an outage across both its stop day and expiry day leaves one open. Its exit time is its expiry's derivatives close, and its mark, fees and P&L stay empty: its value is the exchange's final settlement price, which no later chain carries and the platform does not model. The executor logs an ERROR (`logs/options_wall_paper_executor.log`). Restate the trade from the settlement price or leave it out; the evidence report counts it but adds nothing to P&L |
+
+**Marks come from the fly's own expiry only.** TP, SL, the time stop and manual close
+all price a fly on quotes of its own expiry. If the poller's chain holds none, because
+it has rolled to a later expiry, the fly is held unmarked and the executor log says so
+once per trade. Earlier builds matched quotes on strike and type alone. That is how two
+flies orphaned by the 2026-12-01 → 12-11 outage, trades 133 (NIFTY, expiry 12-01) and
+131 (SENSEX, expiry 12-03), were "time-stopped" on 12-14 at their strikes on the 12-15
+and 12-17 chains. Their recorded exits are not prices of their own contracts.
 
 **Positions are carried overnight.** There is no daily flatten. A fly opened on
 Wednesday for a Tuesday expiry can be held until Monday 15:35. A fly opened on

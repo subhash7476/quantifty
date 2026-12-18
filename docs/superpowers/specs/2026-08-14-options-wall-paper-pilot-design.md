@@ -100,6 +100,10 @@ Close the whole fly on the **first** of:
    2026-10-18 "the session before expiry day" is the last regular session before expiry
    on the trading calendar (see §13).
 
+*As built (noted 2026-12-18):* every exit prices the fly on quotes of its own expiry
+only. A fly still open after its expiry closes at the first cycle as
+`expired_unsettled`, with no mark or P&L (§7, §13).
+
 **TP/SL are evaluated on the marked (unrealized) position value** — current mid to
 close the fly vs the net entry credit — **before exit fees**; the round-trip fees are
 then booked at realization. This keeps the trigger a clean function of premium decay;
@@ -147,6 +151,10 @@ documented fallback when bid/ask is unavailable (see §7).
 
 - **Marking**: every open fly is marked each scan cycle off the wall trail (mid per
   leg when bid/ask present; else `ltp`, labelled). Realize P&L on exit.
+  *As built (noted 2026-12-18):* the executor marks a fly only on chain rows of its own
+  expiry (`paper_executor._mids(chain, expiry)`). With none in the chain it holds the
+  fly unmarked: no TP, SL or time stop. Keyed on strike and type alone, it had priced
+  trades 133 and 131 on later expiries' chains on 2026-12-14 (§13).
 - **Fees**: `core/execution/options/fees.py`, per-leg, effective-dated, BUY/SELL
   aware. 8 orders per round-trip. Verified against a current broker calculator to ±1
   paisa at qty 25 and 100; STT applies the current 0.15% sell-side rate. This is the
@@ -299,3 +307,15 @@ holds — the executor touches only the wall store + the shared fee model.
   `UpstoxMarketData.fetch_quotes_batch` keying its response by the full instrument
   key; verify against a live response before day 1 (runbook pre-flight). If keying
   differs, the trail's bid/ask is all-NULL and no farm trade can open.
+- **A fly carried past its expiry has no P&L** (as built 2026-12-18). Only an outage
+  across both the time stop and expiry day leaves one open. The 2026-12-01 → 12-11
+  outage left two: trades 133 (NIFTY, expiry 12-01) and 131 (SENSEX, expiry 12-03).
+  The first cycle after the expiry closes such a fly as `expired_unsettled`, at any
+  hour, so it frees the index for a new entry inside the window. `exit_ts` is its
+  expiry's derivatives close (`derivatives_close(expiry, expiring_index=True)`), and
+  `exit_mark`, `exit_fees`, `gross_pnl`, `net_pnl` and `return_on_margin` are NULL. Its
+  real value is the exchange's final settlement price, less exercise STT on any
+  in-the-money leg. The platform models neither: from 2026-12-07 an expiring index
+  contract settles on its 15:00–15:30 VWAP, no later chain carries that price, and
+  SENSEX is not in the 1d store. Restating such a trade is the operator's call. The
+  evidence report counts it in `n` and leaves it out of every P&L and win-rate figure.
