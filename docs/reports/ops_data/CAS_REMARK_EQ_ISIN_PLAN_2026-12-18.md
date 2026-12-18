@@ -1,7 +1,8 @@
 # Re-marking MOTHERSON and CHOLAFIN carry-forward bars: dry-run plan
 
-**Date:** 2026-12-18. **Status:** planned and rehearsed on copies, **not applied**. Nothing under `data/` was written.
-Applying it is the operator's call, copy-first, once the EQ-only marker fix is on `main` in `F:\Nifty`.
+**Date:** 2026-12-18. **Status:** **applied 2026-12-18 at 19:44–19:45**, from `F:\Nifty` at `0863ab1` (#65 and #66
+merged), copy-first. It flagged 1,279 bars, verified. See [Applied 2026-12-18](#applied-2026-12-18). The procedure below
+is kept as it was run.
 
 ## Summary
 
@@ -16,6 +17,26 @@ Applying it is the operator's call, copy-first, once the EQ-only marker fix is o
   and every other Category I ticker already has exactly one ISIN in the master.
 - **The history needs the one-off below.** Once `F:\Nifty` has the fix, each nightly run marks its own trailing
   window correctly. Sessions outside that window keep their gaps until the one-off runs.
+
+## Applied 2026-12-18
+
+Run from `F:\Nifty` on `main` at `0863ab1` (#65, then #66) between 19:41 and 19:46. The stack was down, all three
+`\Nifty\` tasks were idle, and no Python process was running.
+
+| Step | Result |
+|---|---|
+| 1. Baseline | `data/_baselines/cas_remark_eq_isin_2026-12-18`: 95 files (08-03 → 12-17), 825 MB, byte-identical to the live files |
+| 2. Rehearsal | `{'sessions': 95, 'bars_flagged': 1279}`: the table's 1,251 plus 28 on 11-08 |
+| 3. Apply | `{'sessions': 95, 'bars_flagged': 1279}`, exit 0, no new `.pre_cas_mark` (95 before and after) |
+| 4. Verify | 95 sessions compared, live against the rehearsal: no mismatches |
+
+A row-level diff of the live store against the baseline agrees:
+- 1,279 bars went from FALSE to TRUE over 80 sessions: the table's 79 plus 11-08.
+  - MOTHERSON: 864 (850 + 14).
+  - CHOLAFIN: 415 (401 + 14).
+- No other name changed, no flag went from TRUE to FALSE, no OHLCV value changed, and no row appeared or vanished.
+
+The rehearsal copy is deleted. Keep the baseline until the next run check has read the store.
 
 ## The two names
 
@@ -201,7 +222,7 @@ Run every step from `F:\Nifty` in one Git Bash window: steps 2–4 reuse `$B` an
 
 **1. Baseline.** Every post-CAS file already has a `.pre_cas_mark`, but that copy predates the file's *first* mark,
 and `run()` never refreshes an existing one. Without this step the apply writes with no copy of the current state.
-The copy is about 330 MB on F:.
+The copy is about 825 MB on F: (95 files on 2026-12-18).
 
 ```bash
 B=data/_baselines/cas_remark_eq_isin_$(date +%F)
@@ -215,7 +236,7 @@ ls "$B" | wc -l
 The count is one file per post-CAS session: 95 through 12-17, plus any session since.
 
 **2. Rehearse on a copy of the baseline.** This runs the committed marker on a scratch copy and leaves the live
-store alone. It reads the master and the category table read-only. The scratch copy takes about 660 MB in the
+store alone. It reads the master and the category table read-only. The scratch copy takes about 1.65 GB in the
 temp directory on C:, because the marker also writes its own `.pre_cas_mark` beside each copied file.
 
 ```bash
