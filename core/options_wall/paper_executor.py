@@ -7,6 +7,10 @@ expiry). A GEX regime flip to Negative blocks new entries — it is not an exit.
 platform `STOP` file (repo root); exits are never gated by it. P&L
 is computed directly (fly.py + fees.py); no group/broker primitives are reused
 (spec 2026-08-14 pilot §12.4 deviation, by design).
+
+A fly is marked, TP/SL-checked and closed only on its own expiry's contracts. One
+still open after its expiry (an outage across its time stop) is closed
+`expired_unsettled` with no mark or P&L: see `_settle_expired`.
 """
 
 from __future__ import annotations
@@ -89,9 +93,22 @@ def _hhmm(s: str) -> time:
     return time(int(h), int(m))
 
 
-def _mids(chain) -> Dict[Tuple[float, str], float]:
+EXPIRED_UNSETTLED = "expired_unsettled"
+
+
+def _mids(chain, expiry) -> Dict[Tuple[float, str], float]:
+    """Mid (else ltp) per (strike, type), over the contracts of `expiry` only.
+
+    Keyed by strike and type alone, this priced two expired flies on 2026-12-14
+    at their strikes on the 12-15 and 12-17 chains (trades 131 and 133). Both
+    sides go through str()[:10]: a trade's expiry comes from the instrument
+    master, a row's from the Upstox payload.
+    """
+    want = str(expiry)[:10]
     out: Dict[Tuple[float, str], float] = {}
     for r in chain:
+        if str(r.expiry)[:10] != want:
+            continue
         bid = getattr(r, "best_bid", None)
         ask = getattr(r, "best_ask", None)
         if bid and ask and bid > 0 and ask > 0:
@@ -115,12 +132,12 @@ class PaperExecutor:
         self.db_path = db_path
         self.stop_file = stop_file or STOP_FILE
         self._stop_logged: set = set()
+        self._unmarked_logged: set = set()
 
     def step(self, underlying, chain, structural, realized_vol, now: datetime) -> Optional[str]:
-        mids = _mids(chain)
         open_rows = pers.open_trades(underlying, db_path=self.db_path)
         if open_rows:
-            return self._manage(open_rows[0], mids, now)
+            return self._manage(open_rows[0], chain, now)
 
         stopped = self.stop_file.exists()
         if not stopped:
@@ -147,7 +164,7 @@ class PaperExecutor:
         pers.open_paper_trade(underlying, structural.expiry, fly, now, db_path=self.db_path)
         return "open"
 
-    def _manage(self, row, mids, now) -> Optional[str]:
+    def _manage(self, row, chain, now) -> Optional[str]:
         """Exits are owned by TP, SL and the time stop. The GEX regime is not consulted.
 
         A regime flip gates *entry* (`_farm_screen` requires "Positive"); it is
@@ -155,7 +172,19 @@ class PaperExecutor:
         so exiting on it costs a full round trip (~Rs212, 75% of it flat brokerage)
         to act on ~2 points of expected index movement. See
         docs/reports/strategies/OPTIONS_WALL_SENSEX_CHURN_AUDIT_2026-09-09.md.
+
+        Past its expiry a fly is settled at once, whatever the time of day: it
+        cannot be marked, and held to the 15:35 time stop it blocks the index's
+        entries for the day (2026-12-14). Otherwise, with no quote of its own
+        expiry in the chain, it is held unmarked.
         """
+        expiry = date.fromisoformat(row["expiry"])
+        if now.date() > expiry:
+            return self._settle_expired(row)
+        mids = _mids(chain, expiry)
+        if not mids:
+            self._log_unmarked(row, chain)
+            return None
         fly = self._rehydrate(row)
         reason = None
         pnl = unrealized_pnl(fly, mids)
@@ -163,7 +192,6 @@ class PaperExecutor:
             reason = "tp"
         elif pnl is not None and pnl <= -self.cfg.sl_frac * row["max_loss"]:
             reason = "sl"
-        expiry = date.fromisoformat(row["expiry"])
         if (reason is None and now.date() >= time_stop_day(expiry)
                 and now.time() >= self._squareoff_time(now.date(), expiry)):
             reason = "time_stop"
@@ -182,7 +210,41 @@ class PaperExecutor:
                     if t["trade_id"] == trade_id), None)
         if row is None:
             return None
-        return self._close(row, self._rehydrate(row), _mids(chain), now, "manual")
+        if now.date() > date.fromisoformat(row["expiry"]):
+            return self._settle_expired(row)
+        return self._close(row, self._rehydrate(row), _mids(chain, row["expiry"]), now,
+                           "manual")
+
+    def _settle_expired(self, row) -> str:
+        """Close a fly whose expiry has passed, without marking it.
+
+        Its value was fixed by the exchange's final settlement price. No later
+        chain carries that price, and the platform does not model it (since
+        2026-12-07 an expiring index contract settles on its 15:00-15:30 VWAP).
+        So the exit is recorded at the expiry's derivatives close, as
+        `expired_unsettled`, with NULL mark, fees and P&L. The operator restates
+        it from the settlement price or excludes it. Only an outage across the
+        time stop leaves a fly open past its expiry.
+        """
+        expiry = date.fromisoformat(row["expiry"])
+        exit_ts = datetime.combine(expiry, derivatives_close(expiry, expiring_index=True))
+        pers.close_paper_trade(row["trade_id"], exit_ts, exit_mark=None, exit_fees=None,
+                               gross_pnl=None, net_pnl=None, exit_reason=EXPIRED_UNSETTLED,
+                               db_path=self.db_path)
+        logger.error("trade %s (%s, expiry %s) was still open after its expiry: closed as "
+                     "%s with no P&L; restate it from the exchange settlement price",
+                     row["trade_id"], row["underlying"], row["expiry"], EXPIRED_UNSETTLED)
+        return EXPIRED_UNSETTLED
+
+    def _log_unmarked(self, row, chain) -> None:
+        """Once per trade: the 5 s cycle would repeat it all day."""
+        if row["trade_id"] in self._unmarked_logged:
+            return
+        self._unmarked_logged.add(row["trade_id"])
+        logger.warning("trade %s (expiry %s): no quote of its own expiry in this chain "
+                       "(expiries %s); held unmarked, never marked on another expiry",
+                       row["trade_id"], row["expiry"],
+                       sorted({str(r.expiry)[:10] for r in chain}))
 
     def _close(self, row, fly, mids, now, reason) -> Optional[str]:
         cost = mark_to_close(fly, mids)
