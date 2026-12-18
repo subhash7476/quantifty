@@ -192,7 +192,7 @@ TS Basis Daily is unaffected: its continuous close filters `volume > 0`.
      the file open.
    - A Saturday or Sunday fits, or a weekday between 16:00 and 21:30.
 
-Run every step from `F:\Nifty` in Git Bash.
+Run every step from `F:\Nifty` in one Git Bash window: steps 2–4 reuse `$B` and `$R`.
 
 **1. Baseline.** Every post-CAS file already has a `.pre_cas_mark`, but that copy predates the file's *first* mark,
 and `run()` never refreshes an existing one. Without this step the apply writes with no copy of the current state.
@@ -210,7 +210,8 @@ ls "$B" | wc -l
 The count is one file per post-CAS session: 95 through 12-17, plus any session since.
 
 **2. Rehearse on a copy of the baseline.** This runs the committed marker on a scratch copy and leaves the live
-store alone. It reads the master and the category table read-only.
+store alone. It reads the master and the category table read-only. The scratch copy takes about 660 MB in the
+temp directory on C:, because the marker also writes its own `.pre_cas_mark` beside each copied file.
 
 ```bash
 R=$(mktemp -d)
