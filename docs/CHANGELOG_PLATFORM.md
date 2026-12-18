@@ -6,6 +6,15 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-18 — CAS re-mark applied: 1,279 MOTHERSON/CHOLAFIN bars flagged in the live 1m store
+
+- **Run.** `docs/reports/ops_data/CAS_REMARK_EQ_ISIN_PLAN_2026-12-18.md` was run from `F:\Nifty` at `0863ab1` (#65 and #66 merged), 19:44–19:45, copy-first. The baseline is `data/_baselines/cas_remark_eq_isin_2026-12-18`: 95 files, 825 MB.
+- **Result.** The rehearsal and the apply both flagged 1,279 bars: #65's 1,251, plus 28 on 11-08 that #66's auction window brought in.
+  - Live against the rehearsal: 95 sessions, no mismatches.
+  - Live against the baseline, row by row: MOTHERSON 864, CHOLAFIN 415, over 80 sessions. No other name, flag, price, volume or row changed.
+- **Sizes corrected.** The plan said about 330 MB and 660 MB. The baseline is 825 MB, and the rehearsal needs about 1.65 GB.
+- **Still pending:** the TS Basis Daily full rebuild that #66 calls for (`docs/reports/ops_data/MUHURAT_2026_CAS_CLOSE_2026-12-18.md`).
+
 ## 2026-12-18 — CAS marker maps tickers through EQ rows only; revised-era auction tail documented
 
 - **MOTHERSON and CHOLAFIN carry-forward bars were left unmarked on 79 of 95 post-CAS sessions.**

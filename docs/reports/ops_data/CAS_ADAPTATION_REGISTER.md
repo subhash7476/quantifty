@@ -265,8 +265,8 @@ What this changes in the repo, all resolved through `session_schedule` / `cas_ru
     those 1,408 name-days, |15:29 close − official close| has a median of 20 bp, p90 55 bp and max 166 bp.
   - **MOTHERSON and CHOLAFIN were never reliably marked.** Both also carry a debt (D1) ISIN in the instrument
     master, and the marker's ticker map kept whichever ISIN came last. 1,251 bars on 79 of the 95 post-CAS sessions
-    (2026-08-03 → 12-17) were left unmarked. The map now reads EQ rows only; re-marking the history is
-    `CAS_REMARK_EQ_ISIN_PLAN_2026-12-18.md` (operator, copy-first).
+    (2026-08-03 → 12-17) were left unmarked. The map now reads EQ rows only, and on 2026-12-18 the history was
+    re-marked per `CAS_REMARK_EQ_ISIN_PLAN_2026-12-18.md`: 1,279 bars, 11-08 included once #66 had merged.
 - **Options Wall.** A fly opened on its expiry day (`min_dte = 0`) squares off by 15:28, before its legs stop at 15:30;
   other flies keep the 15:35 square-off inside the 15:45 close. SENSEX expiries get the same 15:30 bound — the safe
   side, since the Upstox notice covers NSE only.
