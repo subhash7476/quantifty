@@ -69,20 +69,47 @@ def _special(*windows):
             "cash_auction": (), "derivatives": windows}
 
 
+def _special_cas(opens, auction, cat2_close, derivatives_close):
+    """A one-block special session that closes through the Closing Auction Session.
+
+    Category I trades continuously from `opens` until the `auction` window opens;
+    Category II trades on to `cat2_close` and derivatives to `derivatives_close`.
+    This is the shape of a special session after CAS_EFFECTIVE, not `_special`'s.
+    """
+    return {"cash_cat1": ((opens, auction[0]),),
+            "cash_cat2": ((opens, cat2_close),),
+            "cash_auction": (auction,),
+            "derivatives": ((opens, derivatives_close),)}
+
+
 # NSE occasionally trades a single one-hour session outside the era schedule
 # (Diwali Muhurat), sometimes on a day that is not even a weekday. An era table
 # cannot express that, so this one is consulted first.
 #
 # The windows are DERIVED FROM THE STORE rather than from memory: the native 1m
 # era is start-labelled, so start = the first bar's stamp and end = the last
-# bar's stamp + 1 minute. Each session carries exactly 60 distinct minutes per
-# symbol in data/market_data/nse/candles/1m/{date}.duckdb, which is what makes
+# bar's stamp + 1 minute. Every symbol in data/market_data/nse/candles/1m/{date}.duckdb
+# carries every minute of its session (60; 70 on 2026-11-08), which is what makes
 # every row below re-checkable:
 #   2023-11-12  bars 18:15..19:14  ->  [18:15, 19:15)   12,180 bars / 203 symbols
 #   2024-11-01  bars 18:00..18:59  ->  [18:00, 19:00)   12,180 bars / 203 symbols
 #   2025-10-21  bars 13:45..14:44  ->  [13:45, 14:45)   12,420 bars / 207 symbols
-# Only the continuous ("normal") market is expressed. No bar attests to the
-# pre-open or the closing session, so neither is asserted here.
+#   2026-11-08  bars 14:20..15:29  ->  [14:20, 15:30)   16,520 bars / 236 symbols
+# The pre-CAS sessions express the continuous ("normal") market only. No bar
+# attests to their pre-open or closing session, so neither is asserted.
+#
+# A special session after CAS_EFFECTIVE closes through the auction, and 2026-11-08
+# shows it in the bars:
+#   - all 218 Category I names last trade at 15:14, sit flat at zero volume from
+#     15:15 to 15:28 and print at 15:29;
+#   - that print equals the bhavcopy close for all 217 names that join it;
+#   - the 15 Category II names trade with volume to 15:29;
+#   - Nifty 50 and Nifty Bank freeze at 15:15 and close at 15:29 on their 1d close.
+# NSE/CMTR/76941 (2026-10-19) is the 2026-08-03-era timetable from a 14:20 open:
+# CAS securities close at 15:15, the auction runs to 15:35 (order entry 15:20-15:30,
+# matching 15:30-15:35), and non-CAS securities close at 15:30. The store ends at
+# 15:29, so the auction's end comes from the circular. The derivatives close does
+# too: F&O normal market 14:20-15:40 per NSE/FAOP/76940, read secondhand.
 #
 # MAINTENANCE: this table is load-bearing, and a special session that is NOT in
 # it falls back to the era schedule - which answers 09:15-15:30 and is wrong in
@@ -95,8 +122,9 @@ SPECIAL_SESSIONS = {
     date(2023, 11, 12): _special((time(18, 15), time(19, 15))),
     date(2024, 11, 1): _special((time(18, 0), time(19, 0))),
     date(2025, 10, 21): _special((time(13, 45), time(14, 45))),
-    # 2026-11-08 (Sunday): bars 14:20..15:29, 70 per symbol, 236 symbols.
-    date(2026, 11, 8): _special((time(14, 20), time(15, 30))),
+    # 2026-11-08 (Sunday): the 2026-08-03-era close, from a 14:20 open.
+    date(2026, 11, 8): _special_cas(time(14, 20), auction=(time(15, 15), time(15, 35)),
+                                    cat2_close=time(15, 30), derivatives_close=time(15, 40)),
     # NSE special Saturdays, traded in two blocks of 45 and 60 minutes with a
     # 90-minute recess between them - the shape of a primary-site session
     # followed by a disaster-recovery-site session. Bars: 09:15..09:59 and

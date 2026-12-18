@@ -153,6 +153,56 @@ def test_the_revised_timetable_starts_on_2026_12_07(on, segment, window):
     assert session_window(segment, on) == window
 
 
+# --- 2026-11-08 Muhurat: a special session that closed through the auction --
+
+MUHURAT_2026 = date(2026, 11, 8)
+
+
+@pytest.mark.parametrize("segment, window", [
+    ("cash_cat1", (time(14, 20), time(15, 15))),
+    ("cash_cat2", (time(14, 20), time(15, 30))),
+    ("cash_auction", (time(15, 15), time(15, 35))),
+    ("derivatives", (time(14, 20), time(15, 40))),
+])
+def test_the_2026_muhurat_resolves_to_the_windows_it_traded(segment, window):
+    assert session_window(segment, MUHURAT_2026) == window
+
+
+def test_category_one_halts_at_1515_on_the_2026_muhurat_while_the_rest_trade_on():
+    at = lambda h, m: datetime.combine(MUHURAT_2026, time(h, m))  # noqa: E731
+    assert is_open("cash_cat1", at(15, 14))
+    assert not is_open("cash_cat1", at(15, 15))
+    assert is_open("cash_auction", at(15, 15))
+    assert is_open("cash_auction", at(15, 34))
+    assert not is_open("cash_auction", at(15, 35))
+    assert is_open("cash_cat2", at(15, 29))
+    assert is_open("derivatives", at(15, 39))
+    assert not any_open(at(15, 40))
+    assert not any_open(at(14, 19))
+    assert not any_open(at(9, 30))
+
+
+@pytest.mark.parametrize("on", [date(2026, 11, 6), date(2026, 11, 9)])
+def test_sessions_beside_the_2026_muhurat_follow_the_cas_era(on):
+    assert session_window("cash_cat1", on) == (time(9, 15), time(15, 15))
+    assert session_window("cash_auction", on) == (time(15, 15), time(15, 35))
+    assert session_window("derivatives", on) == (time(9, 15), time(15, 40))
+
+
+def test_every_post_cas_special_session_closes_through_an_auction():
+    """A post-CAS date registered with the pre-CAS shape is the 2026-11-08 defect.
+
+    The CAS marker anchors on the last continuous minute, the one before the
+    auction opens, so Category I must stop exactly where the auction starts.
+    """
+    post_cas = [on for on in SPECIAL_SESSIONS if on >= CAS_EFFECTIVE]
+    assert post_cas
+    for on in post_cas:
+        auction = session_window("cash_auction", on)
+        assert auction is not None, on
+        assert session_window("cash_cat1", on)[1] == auction[0], on
+
+
 def test_an_expiring_index_contract_stops_at_1530_from_the_revision():
     from core.market.session_schedule import derivatives_close
     assert derivatives_close(date(2026, 12, 8)) == time(15, 45)

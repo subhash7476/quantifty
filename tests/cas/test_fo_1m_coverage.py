@@ -65,3 +65,38 @@ def test_missing_upstox_master_leaves_names_unmapped(tmp_path):
     keys, unmapped = fo_equity_keys(con, D, master_db=tmp_path / "absent.duckdb")
     assert keys == {"HDFCBANK": "NSE_EQ|INE040A01034"}
     assert unmapped == ["ICICILIFE", "NEWCO"]
+
+
+def test_the_2026_muhurat_continuous_close_is_the_last_bar_before_the_auction(tmp_path):
+    """On 2026-11-08 Category I continuous trading stopped at 15:15 and the 15:29
+    bar is the auction print, which is the official close, not the continuous one."""
+    from datetime import datetime
+
+    from scripts.cas.fo_1m_coverage import load_continuous_closes
+
+    muhurat = date(2026, 11, 8)
+    fut = tmp_path / "fut.duckdb"
+    with duckdb.connect(str(fut)) as c:
+        c.execute("CREATE TABLE futures_bhavcopy (underlying VARCHAR, trade_date DATE, inst_type VARCHAR)")
+        c.execute("INSERT INTO futures_bhavcopy VALUES ('MOTHERSON', ?, 'FUTSTK')", [muhurat])
+    eq = tmp_path / "eq.duckdb"
+    with duckdb.connect(str(eq)) as c:
+        c.execute("CREATE TABLE instrument_master (symbol VARCHAR, series VARCHAR, isin VARCHAR)")
+        c.execute("INSERT INTO instrument_master VALUES ('MOTHERSON', 'EQ', 'INE775A01035')")
+    candles = tmp_path / "1m"
+    candles.mkdir()
+    with duckdb.connect(str(candles / f"{muhurat}.duckdb")) as c:
+        c.execute("CREATE TABLE candles (symbol VARCHAR, timestamp TIMESTAMP, close DOUBLE, volume BIGINT)")
+        key = "NSE_EQ|INE775A01035"
+        rows = [(key, datetime(2026, 11, 8, 15, 14), 159.3, 38961)]
+        rows += [(key, datetime(2026, 11, 8, 15, m), 159.3, 0) for m in range(15, 29)]
+        rows.append((key, datetime(2026, 11, 8, 15, 29), 159.4, 31738))
+        c.executemany("INSERT INTO candles VALUES (?, ?, ?, ?)", rows)
+    con = duckdb.connect()
+    con.execute(f"ATTACH '{fut}' AS fut (READ_ONLY)")
+    con.execute(f"ATTACH '{eq}' AS eq (READ_ONLY)")
+
+    load_continuous_closes(con, [muhurat], candles)
+
+    assert con.execute("SELECT underlying, close, bars FROM cont_close").fetchall() == [
+        ("MOTHERSON", 159.3, 16)]

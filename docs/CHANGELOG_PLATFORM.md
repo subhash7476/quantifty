@@ -20,6 +20,28 @@ Trades 131 and 133 are left as recorded: restating them is the operator's decisi
 
 *Ref:* `core/options_wall/poller.py`, `core/options_wall/paper_executor.py`, `scripts/ops/orchestrator.py`, `scripts/options_wall/purge_synthetic_rows.py`, `scripts/ops/compact_duckdb_stores.py`, `docs/guides/OPTIONS_WALL.md`, `docs/superpowers/specs/2026-08-14-options-wall-paper-pilot-design.md` §5/§7/§13
 
+## 2026-12-18 — The 2026-11-08 Muhurat closes through the auction in `session_schedule`
+
+`6d55274` registered the Sunday 2026-11-08 Diwali Muhurat with the pre-CAS special-session shape: every segment 14:20–15:30, and no auction. The session in fact closed through the CAS on the 2026-08-03 timetable:
+- In the bars, all 218 Category I names sit flat from 15:15 and print at 15:29 on the bhavcopy close.
+- NSE/CMTR/76941 puts the CAS securities' close at 15:15 and the end of the auction at 15:35.
+
+A new `_special_cas()` shape now gives 11-08 these windows:
+- `cash_cat1` 14:20–15:15;
+- `cash_auction` 15:15–15:35;
+- `cash_cat2` 14:20–15:30;
+- `derivatives` 14:20–15:40, where the F&O close is secondhand.
+
+No other date resolves differently: 7,304 segment-date cells were compared across 2023–2027. A test now fails on any post-CAS special session that has no auction.
+
+No store was written. Two stored outputs read 11-08 through the old windows, and each fix is an operator step:
+- **28 carry-forward bars stay unmarked** (MOTHERSON, CHOLAFIN), because the marker skipped the day. Re-marking them depends on PR #65.
+- **TS Basis Daily's 11-08 formation priced 170 of 218 names at the auction print.** It needs a full rebuild: `refresh_all_strategies.py --force --skip-carry --skip-ts-basis`.
+
+Until this change is on `main`, `clear_false_synthetic.py --apply` would clear all 3,024 correct marks on 11-08.
+
+*Ref:* `core/market/session_schedule.py`, `docs/reports/ops_data/MUHURAT_2026_CAS_CLOSE_2026-12-18.md`
+
 ## 2026-12-07 — Revised CAS timetable (PRs #61, #62)
 
 From 2026-12-07 (SEBI Oct-2026 circular; Upstox notice 2026-12-03) `session_schedule` carries a third era, `CAS_REVISED`: Category I cash trades continuously to 15:30 again, the closing auction moves to 15:30–15:40 (market/limit orders 15:31–15:36), and derivatives run to 15:45. `cas_rules` moves the market-order cutoff to 15:36 and the MIS square-off to Upstox's 15:20 (#61 had Geojit's 15:15 and a 15:31 auction start; #62 corrected both — 15:31 would have left the first auction bar unmarked). Review fixes, same merge (`a3a04ac`):
