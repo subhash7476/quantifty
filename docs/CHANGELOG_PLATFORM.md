@@ -6,6 +6,22 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-18 — CAS marker maps tickers through EQ rows only; revised-era auction tail documented
+
+- **MOTHERSON and CHOLAFIN carry-forward bars were left unmarked on 79 of 95 post-CAS sessions.**
+  - Cause: `cat1_isin_symbols` built its ticker → ISIN map with `dict(SELECT DISTINCT tradingsymbol, isin …)` over every master row. Both names also list a debt (D1) ISIN under the same ticker. `DISTINCT` returns rows in hash order, so each run kept whichever ISIN came last, and on a D1 pick it flagged none of that name's bars.
+  - Today 1,251 bars are still `is_synthetic = FALSE`: MOTHERSON 850 on 66 sessions, CHOLAFIN 401 on 30. The run check (2026-12-18) read only 11-26 onward and saw a fraction of this.
+  - The per-file "left unmarked" guard could not see it, because every other name was marked.
+  - Fix: the map now reads `instrument_type = 'EQ'` rows. All 95 post-CAS sessions map with 0 unmapped tickers.
+- **Re-marking the history is the operator's call.** Once `F:\Nifty` has the fix, each nightly run marks its own trailing window correctly. Everything older needs the one-off in `docs/reports/ops_data/CAS_REMARK_EQ_ISIN_PLAN_2026-12-18.md`. It was rehearsed on store copies: 1,251 bars, only these two names, no other row or column changed. Not applied.
+- **The 12-07 entry's premise was wrong.** The revised-era 1m store does not end at 15:29.
+  - Category I names carry flat zero-volume bars from 15:30 to 15:37/38, then the print at 15:38/39 (384/385 bars). The marker already flags those bars.
+  - Nifty 50 / Nifty Bank carry the same tail, which cannot be flagged.
+  - The official close is the last bar; the 15:29 close sits a median 20 bp from it.
+  - Corrected in: CLAUDE.md, CAS register §R, `DATA_STORE_MAP.md`, the marker's comment and docstring, and `fo_1m_coverage.py`.
+
+*Ref:* `scripts/cas/mark_synthetic_bars.py`, `tests/cas/test_mark_synthetic.py`, `docs/reports/ops_data/CAS_REMARK_EQ_ISIN_PLAN_2026-12-18.md`, `docs/reports/ops_data/CAS_ADAPTATION_REGISTER.md` §R
+
 ## 2026-12-18 — Options Wall outage fixes: recycled-PID locks, restart-storm alert, expiry-aware marks
 
 After an unclean reboot on 2026-12-01 the wall poller stayed down for eight sessions (12-01 → 12-11) and no alert was sent. The first session back then closed two orphaned flies at prices from other contracts. Three fixes:
