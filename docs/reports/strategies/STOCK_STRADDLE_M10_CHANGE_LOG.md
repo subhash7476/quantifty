@@ -66,6 +66,9 @@ and §2 pins cycle 2 (expiry 2026-11-23) to entry 2026-11-06 and exit 2026-11-20
 
 - These are the dates §2 pins. The store holds nothing dated 11-07 to 11-09.
 - The entry was right because it ran 12 days before the calendar changed.
+- One held name was adjusted during the hold. ONGC's strikes fell by Rs 8 on 2026-11-12, for an interim dividend that was
+  not on the entry list, so under D5 it stays in the book. Its keys and lot did not change, so its entry and exit prices
+  compare per share. No other contract held in cycle 1 or 2 changed strike or lot between entry and exit.
 - **No recorded result is wrong.** There is no `cycles.duckdb` beside the capture store and no trace of a scorer run
   elsewhere, so no cycle has been scored yet, cycle 1 included.
 
