@@ -64,12 +64,19 @@ create table if not exists cycles (
 # ---------------------------------------------------------------- capture store reads
 
 def usable_passes(cap, role: str, expiry: date, trade_date: date) -> dict[str, str]:
-    """label -> run_id for the passes of (role, expiry, trade_date) that started on time."""
+    """label -> run_id for the passes of (role, expiry, trade_date) that started on time.
+
+    Raises when the cycle's capture is dated only on other days: read as missing, it would void the
+    cycle (entry) or price every leg on the section 6 fallback (exit)."""
     rows = cap.execute(
-        "select pass_label, run_id, epoch(started_ts) - epoch(planned_ts) from capture_runs "
-        "where role = ? and expiry = ? and trade_date = ? order by started_ts",
-        [role, expiry, trade_date]).fetchall()
-    return {lb: rid for lb, rid, late in rows if late <= MAX_LATE_S}
+        "select pass_label, run_id, epoch(started_ts) - epoch(planned_ts), trade_date "
+        "from capture_runs where role = ? and expiry = ? order by started_ts",
+        [role, expiry]).fetchall()
+    held = {day for *_, day in rows}
+    if held and trade_date not in held:
+        raise RuntimeError(f"{role} capture for {expiry} is dated {', '.join(map(str, sorted(held)))}, "
+                           f"but the calendar gives {trade_date} - find out which is right before scoring")
+    return {lb: rid for lb, rid, late, day in rows if day == trade_date and late <= MAX_LATE_S}
 
 
 def _quotes(cap, run_id: str) -> pd.DataFrame:

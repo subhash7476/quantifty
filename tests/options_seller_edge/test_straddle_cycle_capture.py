@@ -3,6 +3,7 @@ exit re-quote, alerts."""
 from datetime import date, datetime
 
 import duckdb
+import pytest
 
 from scripts.research.options_seller_edge import straddle_cycle_capture as cap
 
@@ -97,6 +98,31 @@ def test_role_is_entry_on_t10_and_exit_on_t1_of_the_oct_27_expiry():
 def test_nov_expiry_counts_back_over_the_holidays():
     assert cap.sessions_before(date(2026, 11, 23), 10) == date(2026, 11, 6)
     assert cap.sessions_before(date(2026, 11, 23), 1) == date(2026, 11, 20)
+
+
+@pytest.mark.parametrize("expiry, entry, exit_", [
+    (date(2026, 10, 27), date(2026, 10, 12), date(2026, 10, 26)),
+    (date(2026, 11, 23), date(2026, 11, 6), date(2026, 11, 20)),
+    (date(2026, 12, 29), date(2026, 12, 14), date(2026, 12, 28)),
+])
+def test_the_calendar_gives_the_dates_pinned_in_pre_registration_section_2(expiry, entry, exit_):
+    assert cap.cycle_role(entry, [expiry]) == ("entry", expiry)
+    assert cap.cycle_role(exit_, [expiry]) == ("exit", expiry)
+
+
+def test_the_sunday_muhurat_is_not_a_capture_session():
+    # 2026-11-08 traded, so is_session is True, but D10 does not count it
+    assert cap.cycle_role(date(2026, 11, 8), [date(2026, 11, 23)]) is None
+
+
+def test_a_weekday_muhurat_is_not_counted_either():
+    # Tue 2025-10-21, inside the hold: counting it would put T-10 on 10-13
+    assert cap.sessions_before(date(2025, 10, 28), 10) == date(2025, 10, 10)
+
+
+def test_a_full_hours_weekend_session_is_counted():
+    # Sat 2025-02-01 (Union Budget) ran the standard schedule, so it is a regular session
+    assert cap.sessions_before(date(2025, 2, 3), 1) == date(2025, 2, 1)
 
 
 def test_stock_symbols_are_futstk_on_the_previous_session(tmp_path):
