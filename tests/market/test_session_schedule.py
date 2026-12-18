@@ -169,7 +169,9 @@ def test_the_2026_muhurat_resolves_to_the_windows_it_traded(segment, window):
 
 
 def test_category_one_halts_at_1515_on_the_2026_muhurat_while_the_rest_trade_on():
-    at = lambda h, m: datetime.combine(MUHURAT_2026, time(h, m))  # noqa: E731
+    def at(h, m):
+        return datetime.combine(MUHURAT_2026, time(h, m))
+
     assert is_open("cash_cat1", at(15, 14))
     assert not is_open("cash_cat1", at(15, 15))
     assert is_open("cash_auction", at(15, 15))

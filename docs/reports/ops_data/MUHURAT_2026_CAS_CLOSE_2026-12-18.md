@@ -158,7 +158,8 @@ These readers behave the same on 11-08 before and after. Each reads only `cash_c
 **How the 28 bars came to be unmarked:**
 1. The file's 3,024 marks were written on 2026-11-16, before `6d55274`, while 11-08 still resolved through the era
    table. Those marks are correct.
-2. On 11-16, the ISIN-map defect that PR #65 fixes left MOTHERSON's and CHOLAFIN's 28 bars unmarked.
+2. On 11-16, the ISIN-map defect that [PR #65](https://github.com/subhash7476/quantifty/pull/65) fixes left
+   MOTHERSON's and CHOLAFIN's 28 bars unmarked.
 3. Since 11-18, the marker has skipped the day, so the 28 bars stay unmarked.
 
 These 28 bars carry the exposure PR #65 describes for its 79 sessions, on one more session: a reader that filters on
@@ -188,7 +189,8 @@ The conditions are the same as for PR #65's procedure:
 
 ### A. Re-mark 2026-11-08 (28 bars)
 
-The path depends on PR #65, the EQ-only marker.
+The path depends on [PR #65](https://github.com/subhash7476/quantifty/pull/65), the EQ-only marker, which was still
+open on 2026-12-18. Pick the path that matches the state of `main` when you run it.
 
 **1. #65 is merged and its one-off has not run yet.** This is the simplest path. Run #65's procedure as written:
 `docs/reports/ops_data/CAS_REMARK_EQ_ISIN_PLAN_2026-12-18.md`.
@@ -262,6 +264,17 @@ python scripts/refresh_all_strategies.py --force --skip-carry --skip-ts-basis
 - The combo book's next cycle trades only formations after the last one it processed, so its history is untouched.
   Later formations read the corrected lookback.
 
+**Why it should not wait.** `--incremental` never recomputes 11-08's stored basis. The mispriced value therefore stays
+inside the 252-row lookback of every new formation for about a year, not only in the 27 formations measured here.
+
+**What has not been rehearsed.** The expected changes below come from a sequential recompute of z from the stored
+inputs, not from a run of the build. That recompute agrees with the stored z, within 1e-9, on 493,496 of the 494,791
+stored cells across the whole history. The other 1,295 are the six formations described above.
+- A full build re-checks every post-CAS date, which `--incremental` never revisits. It stops on a name that has no
+  continuous-session bar, and if it stops, the old store stays in place.
+- On the 2026-12-18 copies, every FUTSTK name on all 95 post-CAS dates maps to a 1m key. A rename since a date was
+  built will therefore not stop it.
+
 **Check, read-only, against the baseline the build wrote:**
 
 ```bash
@@ -298,6 +311,8 @@ Until this change is on `main` in `F:\Nifty`, do not run `scripts/cas/clear_fals
 - With this change it returns 0.
 - The script takes a baseline before it clears, so a clear could be undone. But nothing would prompt anyone to undo
   it.
+- No scheduled job runs the script: the nightly chain calls the marker, never this script.
+- The warning lapses once this change is on `main` and `F:\Nifty` is pulled.
 
 ## How this was checked
 
@@ -321,6 +336,8 @@ Every check ran on copies in a scratch directory, taken with the stack down. No 
   - 170 of the closes differ.
 - **TS Basis Daily:** the stored formations, compared with a sequential recompute from the stored inputs, with and
   without the corrected 11-08 basis.
+- **Name mapping for a full TS rebuild:** `fo_equity_keys()` over all 95 post-CAS FUTSTK dates on the copies left no
+  name unmapped.
 
 ## Not covered
 
