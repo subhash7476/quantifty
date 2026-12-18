@@ -1,9 +1,10 @@
 """F&O equity names in the per-day 1m store, and their continuous-session closes.
 
 Since CAS (2026-08-03) the official close of an F&O (Category I) stock is the
-closing-auction print, struck after continuous trading stops at 15:15 while
-futures trade on to 15:40. The continuous-session close is the last traded 1m
-bar before the cash_cat1 window ends.
+closing-auction print, struck after continuous trading stops: at 15:15, with
+futures trading on to 15:40, and from 2026-12-07 at 15:30, with futures to
+15:45. The continuous-session close is the last traded 1m bar before the
+cash_cat1 window ends, never the auction print that follows it.
 
 Both helpers expect the futures store attached as `fut` and the equity store as `eq`.
 """
@@ -62,7 +63,8 @@ def fo_equity_keys(con, on: date, master_db: Path = UPSTOX_MASTER_DB) -> tuple[d
 
 
 def load_continuous_closes(con, dates, candles_dir: Path = CANDLES_1M_DIR) -> None:
-    """Temp table cont_close(trade_date, underlying, close, bars): last traded bar before 15:15.
+    """Temp table cont_close(trade_date, underlying, close, bars): last traded bar before
+    the cash_cat1 close (15:15, or 15:30 from 2026-12-07).
 
     `bars` counts every 1m row the name has that day, so a name present only as
     zero-volume bars is told apart from one the store never received.

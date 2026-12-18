@@ -250,10 +250,23 @@ settlement methodology for derivatives contracts*; Upstox announcement 2026-12-0
 
 What this changes in the repo, all resolved through `session_schedule` / `cas_rules` (no constants moved):
 
-- **Synthetic bars (A1).** The 15:15–15:27 halt is gone, so there are no carry-forward bars to mark from 12-07; the
-  1m store ends at 15:29, before the new auction window. `mark_synthetic_bars.run()` asserts marks only when the
-  auction window holds zero-volume `NSE_EQ` bars. If the live buffer ever carries stale-LTP bars at 15:30–15:39, they
-  are marked against the 15:29 anchor.
+- **Synthetic bars (A1).** *Corrected 2026-12-18 (run check of 12-07 → 12-17).* The 15:15–15:27 halt is gone,
+  but the carry-forward bars moved with the auction: the store holds the 15:30–15:40 window.
+  - **Category I `NSE_EQ` (218 names).** Continuous to 15:29, then 8–9 flat zero-volume carry-forward bars from
+    15:30 to 15:37/38 and the auction print at 15:38/39: 384/385 bars a session. The 16 other `NSE_EQ` names keep
+    375. The marker flags the tail against the 15:29 anchor: 1,728–1,953 bars a session before the ISIN fix below,
+    and 2,170 on 12-08, where the print never arrived and all ten bars to 15:39 are flat. `run()` asserts marks
+    only when the auction window holds zero-volume `NSE_EQ` bars.
+  - **Indices (A2).** Nifty 50 / Nifty Bank carry the same tail: flat from 15:30 at the last continuous value, then
+    the official close on the last bar (missing on 12-08 and 12-14). Index bars all have volume 0, so the tail
+    cannot be flagged; resolve it by era rule. India VIX still ends at 15:29.
+  - **The 15:29 close is not the official close; the last bar is.** On 8 of the 9 sessions (all but 12-08) the
+    last bar equals the bhavcopy close for 176 / 176 mapped Category I names; the 15:29 close does for 6–23. Over
+    those 1,408 name-days, |15:29 close − official close| has a median of 20 bp, p90 55 bp and max 166 bp.
+  - **MOTHERSON and CHOLAFIN were never reliably marked.** Both also carry a debt (D1) ISIN in the instrument
+    master, and the marker's ticker map kept whichever ISIN came last. 1,251 bars on 79 of the 95 post-CAS sessions
+    (2026-08-03 → 12-17) were left unmarked. The map now reads EQ rows only; re-marking the history is
+    `CAS_REMARK_EQ_ISIN_PLAN_2026-12-18.md` (operator, copy-first).
 - **Options Wall.** A fly opened on its expiry day (`min_dte = 0`) squares off by 15:28, before its legs stop at 15:30;
   other flies keep the 15:35 square-off inside the 15:45 close. SENSEX expiries get the same 15:30 bound — the safe
   side, since the Upstox notice covers NSE only.
