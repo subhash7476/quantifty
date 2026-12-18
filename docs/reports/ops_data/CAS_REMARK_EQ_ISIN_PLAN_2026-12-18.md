@@ -140,8 +140,13 @@ The other names' 3,024 marks that day come from a run on 11-16. That was before 
 session, while the era schedule still applied.
 
 The bars show a closing auction that day: Category I names sit flat from 15:15 to 15:28 and print at 15:29. The
-special-session entry does not model it, which also affects any reader of `cash_cat1` on 11-08. That is a
-follow-up, not part of this plan.
+special-session entry does not model it, which also affects any reader of `cash_cat1` on 11-08.
+
+**PR #66 models it.** It gives 11-08 an auction window of 15:15–15:35. If #66 is merged and pulled before this plan
+runs, the plan covers 11-08 as well. Step 2 then prints `{'sessions': 95, 'bars_flagged': 1279}`: the 1,251 above
+plus those 28 bars. That takes 11-08 from 3,024 flagged bars to 3,052, and no other session changes. Checked on
+2026-12-18 by running this branch's marker on a copy of the 11-08 file under each schedule: 0 bars under the
+current one, 28 under #66's, and 0 on a second run.
 
 ## Evidence
 
@@ -227,7 +232,7 @@ PY
 ```
 
 The printed `bars_flagged` is the number step 3 must reproduce. It is 1,251 if nothing has touched these files
-since 2026-12-18, and it moves only with the nightly windows:
+since 2026-12-18, or 1,279 if #66 is merged too (see 2026-11-08 above). It moves only with the nightly windows:
 - A session the nightly re-marked on the fixed code is already done, which lowers it.
 - A session after 12-17 that a nightly marked on the old code can add to it.
 - 12-09 and earlier sit outside every nightly window from 2026-12-18 on, so the table's rows for them hold exactly.
@@ -273,7 +278,7 @@ into `data/market_data/nse/candles/1m/`.
 
 ## Not covered
 
-- **2026-11-08**, described above.
+- **2026-11-08**, unless PR #66 is merged first. See above.
 - **A Category I split.** 31 EQ tickers carry two EQ ISINs across the master's snapshots (face-value changes), and
   none of them is Category I today. A Category I name that changes ISIN would bring back a random pick between its
   old and new EQ ISIN. Not fixed here.
