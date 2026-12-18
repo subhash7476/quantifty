@@ -15,7 +15,8 @@ After an unclean reboot on 2026-12-01 the wall poller stayed down for eight sess
 
 Trades 131 and 133 are left as recorded: restating them is the operator's decision. Not fixed:
 - If the hardware clock comes back slow after a reboot (about 45 min on 12-01), a process started before the clock is corrected records an early start time. A lock written within that margin before the crash can then read a recycled PID as alive, and both sides adopt it silently. The lock file records no process start time.
-- A child that crash-loops but stays up past the 20 s spawn grace resets its streak each time, so it never alerts.
+- A child that crash-loops but stays up long enough for one tick to see it alive resets its streak each time, so it never alerts.
+- A fly whose contract's expiry date changes after entry, such as an expiry moved by a holiday announced at short notice, finds no quote of its stored expiry. It is held unmarked and closes `expired_unsettled`.
 
 *Ref:* `core/options_wall/poller.py`, `core/options_wall/paper_executor.py`, `scripts/ops/orchestrator.py`, `scripts/options_wall/purge_synthetic_rows.py`, `scripts/ops/compact_duckdb_stores.py`, `docs/guides/OPTIONS_WALL.md`, `docs/superpowers/specs/2026-08-14-options-wall-paper-pilot-design.md` §5/§7/§13
 

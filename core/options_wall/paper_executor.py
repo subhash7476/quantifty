@@ -203,8 +203,10 @@ class PaperExecutor:
         """Force-close one open trade at current marks (operator-requested).
 
         Bypasses the rule checks in `_manage` — a manual exit always closes,
-        regardless of TP/SL/regime/time-stop. Returns "manual" on success, or
-        None if the trade isn't open here or any leg is unquoted this cycle.
+        regardless of TP/SL/regime/time-stop. Returns "manual" on success,
+        `expired_unsettled` for a fly past its expiry (settled, never marked), or
+        None if the trade isn't open here or any leg of its own expiry is unquoted
+        this cycle.
         """
         row = next((t for t in pers.open_trades(underlying, db_path=self.db_path)
                     if t["trade_id"] == trade_id), None)
