@@ -12,6 +12,8 @@ the entries live here instead. **No entry may alter a rule in the pre-registrati
 | M2 | 2026-12-18 | `straddle_cycle_capture.py` | T-10 and T-1 count regular sessions only: `is_session`, and not in `session_schedule.SPECIAL_SESSIONS`. Both `sessions_before` and `cycle_role` use it. Before this, every session in the calendar counted, so registering the 2026-11-08 Muhurat moved T-10 of the 2026-11-23 expiry from 11-06 to 11-08. | None. Restores §2 and D10 |
 | E2 | 2026-12-18 | `straddle_cycle_evaluate.py` | The scorer counts sessions as M2 does. It also refuses a cycle whose entry or exit capture is dated only on days other than T-10 or T-1. Before this, it recorded such an entry as void and priced such an exit on the §6 fallback. | None. Protects §8 and §6 |
 | E3 | 2026-12-19 | `straddle_cycle_evaluate.py` | When a split or bonus falls inside a hold, the exit price is put on the entry's share basis before it is compared. The §6 bhavcopy fallback finds each contract under its exit-day symbol and strike. Before this, the price drop from the split counted as profit. | None. Applies §6's per-share formula to a contract the exchange has re-denominated. **Merged only with the operator's yes** |
+| M3 | 2026-12-19 | `download_corporate_actions.py`, `straddle_cycle_capture.py` | NSE's corporate-action reply is kept as sent and stored as ok only if it is a whole list, with no rows, one or many. A lost ban file or corporate-action list reaches the operator by Telegram at once. Before this, a list with one row, or a short reply that was not the list, was stored as "none announced" without the reply, and a failed fetch was only printed to the log. | None. Restores §5's "stored as raw bytes" and serves D5's fallback |
+| E4 | 2026-12-19 | `straddle_cycle_evaluate.py` | The cycle row's `ca_source` says "none announced" only for a stored list with a header and no rows. A stored body of 0 bytes is labelled unverifiable. Before this, 0 bytes read as "none announced". | None. Serves D5's disclosure |
 
 ## E1 — how the scorer reads the rules
 
@@ -125,7 +127,7 @@ for each one held, so one share becomes 20.
   98.67 % (Bosch's filing to NSE that evening).
 - NSE/FAOP/78078 (2026-12-18) sets the contract terms: adjustment factor 5 × 4 = **20**, effective 2026-12-23. The December
   lot goes from 25 to **500**.
-- Neither action was on the list captured at entry, so D5 keeps the name in the book.
+- The corporate-action list stored at entry has no rows, so D5 keeps the name in the book. That list may have been lost: see M3.
 
 **The defect.** §6 compares an entry bid and an exit ask, both per share. The contract keeps its key through the split, so the
 exit is still quoted, but per new share. The ask would look 95 % cheaper with nothing earned.
@@ -141,6 +143,7 @@ This is applied only when the shares themselves were divided:
 |---|---|---|---|
 | Split or bonus | all divided by one factor | multiplied by that factor | quoted × factor |
 | Dividend adjustment | all lower by one rupee amount | same | as quoted |
+| Split or bonus, and a dividend | divided by the factor, with one rupee amount left over | multiplied by that factor | quoted × factor |
 | Lot revision | same | changed | as quoted |
 | Anything else | | | none: the scorer stops |
 
@@ -151,8 +154,11 @@ This is applied only when the shares themselves were divided:
 3. **Rounding.** The exchange rounds strikes to the nearest tick and lots to the nearest whole share. After undoing the factor,
    the name's strikes must line up to within 1 % of the range they cover, plus one tick.
 4. **The scorer stops, and writes nothing,** if the master has no snapshot dated the exit day, if a contract that was sold is not
-   in it, or if strikes and lot changed in any other way. A bonus and a lot revision in one hold would be such a case.
+   in it, or if strikes and lot changed in any other way. Examples are a lot revision in the same hold as a split or a dividend,
+   and a changed strike on a name with only one strike captured. The case then needs a reading of its own in this log.
 5. **Fees do not change.** 25 shares at 20 times the price is the same turnover as 500 shares at the price, and it is one order.
+6. **What is stored.** The name's row stays per share as sold at entry: `ce_ask` and `pe_ask` are the quoted prices × the factor,
+   and the new column `share_factor` holds the factor. The scorer also prints a line for every name in the book that was adjusted.
 
 **The §6 fallback** (1.10 × the higher of the last price and the T-1 bhavcopy mark) follows the same basis:
 
@@ -162,3 +168,52 @@ This is applied only when the shares themselves were divided:
 
 **GAIL** is the other adjusted name in cycle 3: a Rs 5 dividend, ex-date 2026-12-22 (NSE/FAOP/78038, NCL/CMPT/78057). Every
 strike falls by Rs 5; lots and positions stay. Its exit prices are used as quoted.
+
+**Checked on store copies, 2026-12-19.** No live store was opened or written.
+
+- **Cycles 1 and 2 score the same before and after the change:** every cell of all 431 name rows, and both cycle rows. Every
+  factor is 1 and no leg used the fallback. ONGC is the only adjusted name in either book. The returns were compared, not read.
+- **Every stock contract change in the master since 2026-08-03 gets the factor it should.** TECHM's 1:1 bonus gives 2. Six
+  dividend adjustments and seven lot revisions give 1. None is refused.
+- **Cycle 3 in rehearsal,** with entry-day quotes standing in for the exit and the published terms for BOSCHLTD and GAIL. The old
+  scorer books BOSCHLTD at +95 % of premium. The new one books −1.9 % before fees, which is the bid-ask spread. No other row
+  differs.
+- **The old fallback lookup was wrong before any split.** By entry strike it would have found a different, newly listed contract
+  for 36 of the 38 ONGC contracts held in cycle 2, and nothing for ICICIPRULI's 36 in cycle 1, which became ICICILIFE on
+  2026-10-23.
+
+**When cycle 3 is scored,** check the lines the scorer prints for adjusted names. BOSCHLTD should show strike 57500 -> 2875,
+lot 25 -> 500 and x20; GAIL strike 200 -> 195, the same lot and "as quoted".
+
+## M3 / E4 — a corporate-action list that may have been lost
+
+**The defect.** NSE puts a newline before each row of the list and none at the end. `download_corporate_actions.fetch` took any
+reply with fewer than two newlines for a list without rows, before looking at what it was. So a list with one row, or a short
+reply that was not the list, passed as an empty one. The capture then stored it as ok, with no body and its own note, "no rows -
+none announced".
+
+**Now:**
+
+| NSE's reply | Stored | Telegram |
+|---|---|---|
+| A whole list, with no rows, one or many | ok, the reply as sent | nothing |
+| Anything else: nothing, a web page, a cut-off list, an HTTP error | not ok, the error, and the reply if there was one | at once, and in the closing summary |
+
+- D5's "stored ok/empty" is read as: ok, with a list that has no rows. Its header is kept, because §5 asks for raw bytes.
+- The scorer reads only rows stored as ok, so a kept bad reply never acts as a list.
+- The alert gives D5's command and its deadline, 09:15 on T-9. The file it writes goes to the scorer with `--ca-file`.
+- A lost ban file is in the same alert, with D6's dated archive. That has no deadline.
+- The exit status is unchanged: §5 lists what makes it non-zero, and a lost list is not on that list.
+
+**Cycle 3's list cannot be verified.** On 2026-12-14 the capture stored 0 bytes, ok, "no rows - none announced". An empty list, a
+list with one row and a bad reply would all have left exactly that. The row stays as it was stored.
+
+- **D5's fallback was missed.** It had to run before 09:15 on 2026-12-15, and nothing said the list was in doubt. A list fetched
+  later does not count, so cycle 3 carries no corporate-action exclusion. This entry is the disclosure D5 asks for, and the
+  scorer writes `ca_source` "unverifiable (0 bytes: …)" in the cycle row.
+- **What turns on it is BOSCHLTD.** Bosch filed the 2026-12-23 record date with NSE on 2026-11-27, 17 days before the entry. Had
+  the split been on the list, D5 would have excluded the name.
+- **It was probably not there, but that cannot be shown.** NSE's list fills in late. At entry it held 4 of the 32 actions it shows
+  today for cycle 1's hold, and 29 of 110 for cycle 2's. One of the splits it lacked was JSWDULUX, filed 20 days before the entry
+  and only 10 days from its ex-date.
+- GAIL's dividend was filed on 2026-12-16, after the entry.

@@ -6,6 +6,18 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-19 — STRADDLE-M10 scores a split inside a hold per entry share; a lost entry list reaches the operator
+
+Two mechanical defects in the STRADDLE-M10 tools, fixed before cycle 3's exit capture on 2026-12-28. The frozen pre-registration is untouched.
+- **Split or bonus inside a hold.** A contract keeps its key when the exchange adjusts it, so BOSCHLTD's 20-for-1 change on 2026-12-23 would have scored as about 95 % profit. The scorer now multiplies the exit price by new lot ÷ old lot when all the name's strikes were divided by that factor. Dividend adjustments and lot revisions are used as quoted. Any other change stops the scorer.
+- **Bhavcopy fallback.** It looks a contract up by its exit-day symbol and strike. By entry strike it missed renamed names and could price a new contract listed where the old one had been. Neither captured cycle needs the fallback.
+- **Corporate-action list.** `download_corporate_actions.fetch` told an empty list by counting newlines, so a one-row list or a short bad reply read as empty, and the capture stored "none announced" without the reply. It now parses the reply, and the capture keeps it as sent.
+- **Alert.** A lost ban file or corporate-action list goes to Telegram at once, with the command to run and its deadline, 09:15 on the next session.
+- **Cycle 3's own list cannot be verified.** It was stored as 0 bytes on 2026-12-14, so the cycle carries no corporate-action exclusion. BOSCHLTD stays in the book.
+- On store copies, cycles 1 and 2 score the same before and after. Neither has been scored on the live store yet.
+
+*Ref:* `scripts/research/options_seller_edge/straddle_cycle_evaluate.py`, `scripts/research/options_seller_edge/straddle_cycle_capture.py`, `scripts/csmp/download_corporate_actions.py`, `tests/options_seller_edge/`, `tests/csmp/test_download_corporate_actions.py`, `docs/reports/strategies/STOCK_STRADDLE_M10_CHANGE_LOG.md` (E3, M3, E4)
+
 ## 2026-12-18 — STRADDLE-M10 counts regular sessions only; the November cycle stands on its 11-06 entry
 
 The frozen pre-registration (D10) counts regular sessions, and names the Sunday 2026-11-08 Muhurat as one that does not count. The code counted `trading_calendar.is_session`, which became True for that date when `6d55274` registered it on 2026-11-18. T-10 of the 2026-11-23 expiry then read 11-08 instead of 11-06.
