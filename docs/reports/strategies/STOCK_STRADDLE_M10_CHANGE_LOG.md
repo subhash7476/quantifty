@@ -11,6 +11,7 @@ the entries live here instead. **No entry may alter a rule in the pre-registrati
 | E1 | 2026-09-28 | `straddle_cycle_evaluate.py` (new) | The offline scorer implementing §3 (U1–U5), §4, §6, §7, §8, §1 and §9 from the capture store. It reads no forward P&L to choose anything. | None. Implements the frozen rules |
 | M2 | 2026-12-18 | `straddle_cycle_capture.py` | T-10 and T-1 count regular sessions only: `is_session`, and not in `session_schedule.SPECIAL_SESSIONS`. Both `sessions_before` and `cycle_role` use it. Before this, every session in the calendar counted, so registering the 2026-11-08 Muhurat moved T-10 of the 2026-11-23 expiry from 11-06 to 11-08. | None. Restores §2 and D10 |
 | E2 | 2026-12-18 | `straddle_cycle_evaluate.py` | The scorer counts sessions as M2 does. It also refuses a cycle whose entry or exit capture is dated only on days other than T-10 or T-1. Before this, it recorded such an entry as void and priced such an exit on the §6 fallback. | None. Protects §8 and §6 |
+| E3 | 2026-12-19 | `straddle_cycle_evaluate.py` | When a split or bonus falls inside a hold, the exit price is put on the entry's share basis before it is compared. The §6 bhavcopy fallback finds each contract under its exit-day symbol and strike. Before this, the price drop from the split counted as profit. | None. Applies §6's per-share formula to a contract the exchange has re-denominated. **Merged only with the operator's yes** |
 
 ## E1 — how the scorer reads the rules
 
@@ -111,3 +112,53 @@ computed.
 
 **Left as it is.** If a special session ever fell directly before an entry day, the scorer would stop at U3 with
 "futures_bhavcopy ends …; U3 needs T-11 = …". That is a refusal, not a wrong score, and no known cycle has that layout.
+
+## E3 — a split, bonus or dividend inside a hold
+
+**Written down on 2026-12-19, before any exit price of cycle 3 exists.** That exit capture runs on 2026-12-28. This entry is
+merged only with the operator's yes.
+
+**What is coming.** BOSCHLTD is in cycle 3's book (entry 2026-12-14). On 2026-12-23 it splits 5-for-1 and issues 3 bonus shares
+for each one held, so one share becomes 20.
+
+- Both resolutions passed in the postal ballot that closed on 2026-12-17: the split with 99.99 % of the votes, the bonus with
+  98.67 % (Bosch's filing to NSE that evening).
+- NSE/FAOP/78078 (2026-12-18) sets the contract terms: adjustment factor 5 × 4 = **20**, effective 2026-12-23. The December
+  lot goes from 25 to **500**.
+- Neither action was on the list captured at entry, so D5 keeps the name in the book.
+
+**The defect.** §6 compares an entry bid and an exit ask, both per share. The contract keeps its key through the split, so the
+exit is still quoted, but per new share. The ask would look 95 % cheaper with nothing earned.
+
+**The reading.** The position is one contract from entry to exit. NSE Clearing carries it across as one contract at the adjusted
+lot (its circular for the TECHM bonus, NCL/CMPT/77593). So the price to buy it back, per share sold at entry, is:
+
+> quoted exit price × (lot on the exit day ÷ lot at entry)
+
+This is applied only when the shares themselves were divided:
+
+| Change during the hold | Strikes of the name | Lot | Exit price used |
+|---|---|---|---|
+| Split or bonus | all divided by one factor | multiplied by that factor | quoted × factor |
+| Dividend adjustment | all lower by one rupee amount | same | as quoted |
+| Lot revision | same | changed | as quoted |
+| Anything else | | | none: the scorer stops |
+
+1. **Where the terms come from.** Entry strike and lot are in the capture store. Exit-day strike and lot come from the instrument
+   master's snapshot dated the exit day. The store cannot give them: its exit rows repeat the entry's strike and lot.
+2. **Every strike captured for the name at entry is compared**, not only the one sold. One strike alone cannot show whether it
+   was divided or reduced.
+3. **Rounding.** The exchange rounds strikes to the nearest tick and lots to the nearest whole share. After undoing the factor,
+   the name's strikes must line up to within 1 % of the range they cover, plus one tick.
+4. **The scorer stops, and writes nothing,** if the master has no snapshot dated the exit day, if a contract that was sold is not
+   in it, or if strikes and lot changed in any other way. A bonus and a lot revision in one hold would be such a case.
+5. **Fees do not change.** 25 shares at 20 times the price is the same turnover as 500 shares at the price, and it is one order.
+
+**The §6 fallback** (1.10 × the higher of the last price and the T-1 bhavcopy mark) follows the same basis:
+
+- The bhavcopy mark is looked up under the contract's exit-day symbol and strike, then multiplied by the factor.
+- On a split name, a last price counts only from a pass that saw the contract trade that day. An untraded contract can still
+  show a price from before the split. If that is the only last price there is, the scorer stops.
+
+**GAIL** is the other adjusted name in cycle 3: a Rs 5 dividend, ex-date 2026-12-22 (NSE/FAOP/78038, NCL/CMPT/78057). Every
+strike falls by Rs 5; lots and positions stay. Its exit prices are used as quoted.
