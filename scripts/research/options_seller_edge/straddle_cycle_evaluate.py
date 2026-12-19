@@ -3,7 +3,8 @@
 
 One cycle = one monthly expiry E. From the entry (T-10) capture it applies section 3 eligibility
 (U1-U5) and the section 4 ATM rule; from the exit (T-1) capture the section 6 fills, fees and
-missing-quote fallback; then the section 7 equal-weight cycle mean and the section 8 void rule.
+missing-quote fallback, per entry share if a split or bonus fell inside the hold (change log E3);
+then the section 7 equal-weight cycle mean and the section 8 void rule.
 Per-name rows and the cycle row go to the cycles store; re-scoring a cycle replaces its rows.
 `summary()` gives the section 1 test and the section 9 falsification state over counted cycles.
 
@@ -31,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 
 from core.execution.options.fees import option_order_fees  # noqa: E402  (read-only import)
 from scripts.research.options_seller_edge.straddle_cycle_capture import (  # noqa: E402
-    DEFAULT_DB, ENTRY_OFFSET, EXIT_OFFSET, FUTURES_DB, MIN_FUT_COVERAGE, sessions_before)
+    DEFAULT_DB, ENTRY_OFFSET, EXIT_OFFSET, FUTURES_DB, MASTER_DB, MIN_FUT_COVERAGE, sessions_before)
 
 CYCLES_DB = ROOT / "data" / "research" / "straddle_m10" / "cycles.duckdb"
 OPTIONS_BHAV_DB = ROOT / "data" / "market_data" / "stock_options_bhavcopy.duckdb"
@@ -41,18 +42,20 @@ MAX_LATE_S = 60                                # section 4: a pass counts only i
 ATM_BAND = 0.05                                # strictly within 5 %
 DIVIDEND_LIMIT = 0.02                          # D5
 EXIT_MARKUP = 1.10                             # D7 exit fallback
+TICK, LOT_ROUNDING = 0.05, 0.01                # E3: an adjusted strike and lot are rounded
 N_WINDOW, T_CRIT = 36, 1.690                   # section 1: t(0.95, 35)
 F1_T, F2_CUM, FALSIFY_FROM = 2.33, -1.0, 6     # section 9
 
 NAME_COLS = ("expiry", "role", "underlying", "lot_size", "status", "entry_pass", "strike",
              "ce_key", "pe_key", "fut_ltp", "ce_bid", "pe_bid", "ce_ask", "pe_ask",
-             "ce_exit_src", "pe_exit_src", "fees", "gross", "net")
+             "ce_exit_src", "pe_exit_src", "fees", "gross", "net", "share_factor")
 SCHEMA = """
 create table if not exists cycle_names (
   expiry date, role varchar, underlying varchar, lot_size integer, status varchar,
   entry_pass varchar, strike double, ce_key varchar, pe_key varchar, fut_ltp double,
   ce_bid double, pe_bid double, ce_ask double, pe_ask double, ce_exit_src varchar,
   pe_exit_src varchar, fees double, gross double, net double);
+alter table cycle_names add column if not exists share_factor double;
 create table if not exists cycles (
   expiry date, role varchar, entry_date date, exit_date date, scored_ts timestamp, void boolean,
   void_reason varchar, n_universe integer, n_eligible integer, cycle_gross double,
@@ -218,8 +221,10 @@ def ca_excluded(body: bytes | None, entry_date: date, exit_date: date, fut_ltp: 
     the entry future LTP. A dividend whose amount cannot be read is excluded (conservative)."""
     if body is None:
         return set(), "none (no CA list)"
-    out = set()
-    for row in csv.DictReader(io.StringIO(body.decode("utf-8-sig"))):
+    if not body:    # stored before change log M3
+        return set(), "unverifiable (0 bytes: an empty list, a one-row list or a bad reply)"
+    out, rows = set(), list(csv.DictReader(io.StringIO(body.decode("utf-8-sig"))))
+    for row in rows:
         sym = (row.get("SYMBOL") or "").strip()
         if sym not in fut_ltp:
             continue
@@ -229,56 +234,116 @@ def ca_excluded(body: bytes | None, entry_date: date, exit_date: date, fut_ltp: 
         adjusting, amounts = purpose_components(row.get("PURPOSE") or "")
         if adjusting or None in amounts or sum(amounts) >= DIVIDEND_LIMIT * fut_ltp[sym]:
             out.add(sym)
-    return out, "captured ca_forward" if body else "captured ca_forward (none announced)"
+    return out, "captured ca_forward" if rows else "captured ca_forward (none announced)"
 
 
 # ---------------------------------------------------------------- exit fills
 
-def exit_prices(cap, role: str, expiry: date, exit_date: date, keys: list[str],
+def share_factor(o: pd.DataFrame) -> float | None:
+    """Change log E3: how many shares one entry share of this name has become, from all its strikes and its lot.
+
+    Strikes that did not move give 1, whatever the lot did. Strikes that moved must line up again once the
+    lot's own ratio is undone; that ratio is 1 for a dividend adjustment (one rupee amount off every strike)
+    and the factor itself for a split or bonus. None if they do not, or if one strike is all there is."""
+    if (o.exit_strike == o.strike).all():
+        return 1.0
+    ratio = o.exit_lot / o.lot_size
+    left = o.strike - ratio * o.exit_strike
+    slack = LOT_ROUNDING * (o.strike.max() - o.strike.min()) + TICK * ratio.max()
+    if o.strike.nunique() > 1 and left.max() - left.min() <= slack:
+        return float(ratio.iloc[0])
+    return None
+
+
+def exit_terms(cap, role: str, expiry: date, entry_date: date, exit_date: date, elig: pd.DataFrame,
+               master_db: str) -> pd.DataFrame:
+    """The sold legs by key, with their exit-day symbol, strike and lot and their name's share factor.
+
+    The store cannot give these, because its exit rows repeat the entry's terms. A contract keeps its key
+    when it is adjusted, so they are read from the instrument master's snapshot of the exit day."""
+    held = cap.execute(
+        "select distinct q.instrument_key, q.underlying, q.instrument_type, q.strike, q.lot_size "
+        "from quotes q join capture_runs r using (run_id) where r.role = ? and r.expiry = ? "
+        "and r.trade_date = ? and q.instrument_type in ('CE','PE')", [role, expiry, entry_date]).df()
+    con = duckdb.connect(master_db, read_only=True)
+    try:
+        now = con.execute(
+            "select instrument_key, instrument_type, split_part(tradingsymbol, ' ', 1) as symbol, "
+            "strike as exit_strike, lot_size as exit_lot from instruments "
+            "where snapshot_date = ? and expiry = ? and instrument_type in ('CE','PE')",
+            [str(exit_date), str(expiry)]).df()
+    finally:
+        con.close()
+    if now.empty:
+        raise RuntimeError(f"the instrument master has no {exit_date} snapshot of the {expiry} expiry - "
+                           f"without it a split inside the hold cannot be seen")
+    terms = held[held.underlying.isin(elig.underlying)].merge(
+        now, on=["instrument_key", "instrument_type"]).set_index("instrument_key")
+    sold = [*elig.ce_key, *elig.pe_key]
+    gone = [k for k in sold if k not in terms.index]
+    if gone:
+        raise RuntimeError(f"sold but not in the {exit_date} instrument master: {', '.join(gone)}")
+    factors = {}
+    for name, o in terms.sort_values("strike").groupby("underlying"):
+        factors[name] = share_factor(o)
+        if factors[name] is None:
+            lo, hi = o.iloc[0], o.iloc[-1]
+            raise RuntimeError(
+                f"{name}: strikes {lo.strike:.10g} -> {lo.exit_strike:.10g} and {hi.strike:.10g} -> "
+                f"{hi.exit_strike:.10g}, lot {lo.lot_size} -> {lo.exit_lot} inside the hold is none of the "
+                f"cases in change log E3 - log a reading before scoring")
+    terms["factor"] = terms.underlying.map(factors)
+    return terms.loc[sold]
+
+
+def exit_prices(cap, role: str, expiry: date, exit_date: date, legs: pd.DataFrame,
                 options_bhav_db: str):
-    """key -> (ask, source). Section 6: first usable pass with an ask in PASS_ORDER, else
-    1.10 x max(highest captured LTP that day, T-1 bhavcopy close / settle if untraded)."""
+    """key -> (price per entry share, source). Section 6: first usable pass with an ask in PASS_ORDER,
+    else 1.10 x max(highest captured LTP that day, T-1 bhavcopy close / settle if untraded)."""
     passes = usable_passes(cap, role, expiry, exit_date)
-    wanted, out = set(keys), {}
+    out = {}
     for lb in PASS_ORDER:
         if lb not in passes:
             continue
         q = cap.execute("select instrument_key, best_ask from quotes where run_id = ? and "
                         "best_ask is not null", [passes[lb]]).fetchall()
         for k, ask in q:
-            if k in wanted and k not in out:
-                out[k] = (ask, lb)
-    missing = [k for k in keys if k not in out]
-    if missing:
-        ltp = dict(cap.execute(
-            "select q.instrument_key, max(q.ltp) from quotes q join capture_runs r using (run_id) "
+            if k in legs.index and k not in out:
+                out[k] = (legs.factor[k] * ask, lb)
+    missing = legs[~legs.index.isin(out)]
+    if len(missing):
+        ltp = {k: marks for k, *marks in cap.execute(
+            "select q.instrument_key, max(q.ltp), max(q.ltp) filter (where q.volume > 0) "
+            "from quotes q join capture_runs r using (run_id) "
             "where r.role = ? and r.expiry = ? and r.trade_date = ? group by 1",
-            [role, expiry, exit_date]).fetchall())
-        bhav = _bhav_marks(cap, missing, expiry, exit_date, options_bhav_db)
-        for k in missing:
-            ref = max(v for v in (ltp.get(k), bhav.get(k)) if v is not None) \
-                if (ltp.get(k) is not None or bhav.get(k) is not None) else None
-            if ref is None:
-                raise RuntimeError(f"no exit ask, LTP or T-1 bhavcopy mark for {k} - "
+            [role, expiry, exit_date]).fetchall()}
+        bhav = _bhav_marks(missing, expiry, exit_date, options_bhav_db)
+        for leg in missing.itertuples():
+            last, traded = ltp.get(leg.Index, (None, None))
+            if leg.factor != 1:    # an untraded contract can still show its price from before the split
+                if last is not None and traded is None:
+                    raise RuntimeError(f"{leg.underlying} {leg.Index}: no exit ask, and the last price {last:g} "
+                                       f"may predate the split - log a reading before scoring")
+                last = traded
+            marks = [v for v in (last, bhav.get(leg.Index)) if v is not None]
+            if not marks:
+                raise RuntimeError(f"no exit ask, LTP or T-1 bhavcopy mark for {leg.Index} - "
                                    f"score after the {exit_date} bhavcopy is ingested")
-            out[k] = (EXIT_MARKUP * ref, "fallback")
+            out[leg.Index] = (EXIT_MARKUP * leg.factor * max(marks), "fallback")
     return out
 
 
-def _bhav_marks(cap, keys, expiry, exit_date, options_bhav_db):
-    legs = cap.execute(
-        "select distinct instrument_key, underlying, strike, instrument_type from quotes "
-        f"where instrument_key in ({','.join('?' * len(keys))})", keys).fetchall()
+def _bhav_marks(legs: pd.DataFrame, expiry, exit_date, options_bhav_db):
     con = duckdb.connect(options_bhav_db, read_only=True)
     try:
         out = {}
-        for k, u, strike, t in legs:
+        for leg in legs.itertuples():
             r = con.execute(
                 "select case when contracts > 0 then close else settle end from stock_options_bhavcopy "
                 "where trade_date = ? and underlying = ? and expiry_dt = ? and strike = ? and option_type = ?",
-                [exit_date, u, expiry, strike, t]).fetchone()
+                [exit_date, leg.symbol, expiry, leg.exit_strike, leg.instrument_type]).fetchone()
             if r and r[0]:
-                out[k] = float(r[0])
+                out[leg.Index] = float(r[0])
         return out
     finally:
         con.close()
@@ -294,8 +359,8 @@ def name_fees(ce_bid, pe_bid, ce_ask, pe_ask, lot, entry_date, exit_date) -> flo
 # ---------------------------------------------------------------- one cycle
 
 def score_cycle(expiry: date, *, capture_db=str(DEFAULT_DB), futures_db=str(FUTURES_DB),
-                options_bhav_db=str(OPTIONS_BHAV_DB), dry=False, entry_date=None, exit_date=None,
-                entry_only=False, ban_file=None, ca_file=None):
+                options_bhav_db=str(OPTIONS_BHAV_DB), master_db=str(MASTER_DB), dry=False,
+                entry_date=None, exit_date=None, entry_only=False, ban_file=None, ca_file=None):
     entry_date = entry_date or sessions_before(expiry, ENTRY_OFFSET)
     exit_date = exit_date or sessions_before(expiry, EXIT_OFFSET)
     prefix = "dry-" if dry else ""
@@ -322,7 +387,7 @@ def score_cycle(expiry: date, *, capture_db=str(DEFAULT_DB), futures_db=str(FUTU
                                  "entry_pass", "strike", "ce_key", "pe_key", "fut_ltp",
                                  "ce_bid", "pe_bid")}))
         names = pd.DataFrame(rows, columns=[c for c in NAME_COLS if c not in (
-            "ce_ask", "pe_ask", "ce_exit_src", "pe_exit_src", "fees", "gross", "net")])
+            "ce_ask", "pe_ask", "ce_exit_src", "pe_exit_src", "fees", "gross", "net", "share_factor")])
         elig = names[names.status == "eligible"].copy()
 
         void_reason = None
@@ -334,13 +399,14 @@ def score_cycle(expiry: date, *, capture_db=str(DEFAULT_DB), futures_db=str(FUTU
             return names, dict(void=void_reason is not None, void_reason=void_reason,
                                ban_source=ban_src, ca_source=ca_src, excl=excl, coverage=coverage)
 
-        px = exit_prices(cap, prefix + "exit", expiry, exit_date,
-                         list(elig.ce_key) + list(elig.pe_key), options_bhav_db)
+        legs = exit_terms(cap, prefix + "entry", expiry, entry_date, exit_date, elig, master_db)
+        px = exit_prices(cap, prefix + "exit", expiry, exit_date, legs, options_bhav_db)
     finally:
         cap.close()
 
     elig["ce_ask"], elig["ce_exit_src"] = zip(*elig.ce_key.map(px))
     elig["pe_ask"], elig["pe_exit_src"] = zip(*elig.pe_key.map(px))
+    elig["share_factor"] = elig.ce_key.map(legs.factor)
     elig["fees"] = [name_fees(r.ce_bid, r.pe_bid, r.ce_ask, r.pe_ask, r.lot_size, entry_date, exit_date)
                     for r in elig.itertuples()]
     prem = elig.ce_bid + elig.pe_bid
@@ -349,7 +415,9 @@ def score_cycle(expiry: date, *, capture_db=str(DEFAULT_DB), futures_db=str(FUTU
     names = pd.concat([names[names.status != "eligible"], elig], ignore_index=True)
     names = names.reindex(columns=list(NAME_COLS))
     fallback = int((elig.ce_exit_src == "fallback").sum() + (elig.pe_exit_src == "fallback").sum())
-    return names, dict(void=False, void_reason=None, ban_source=ban_src, ca_source=ca_src,
+    adjusted = legs[(legs.instrument_type == "CE")
+                    & ((legs.exit_strike != legs.strike) | (legs.exit_lot != legs.lot_size))]
+    return names, dict(void=False, void_reason=None, ban_source=ban_src, ca_source=ca_src, adjusted=adjusted,
                        excl=excl, coverage=coverage, entry_date=entry_date, exit_date=exit_date,
                        cycle_gross=float(elig.gross.mean()), cycle_net=float(elig.net.mean()),
                        fallback_legs=fallback)
@@ -425,6 +493,7 @@ def main(argv=None):
     ap.add_argument("--cycles-db", default=str(CYCLES_DB))
     ap.add_argument("--futures", default=str(FUTURES_DB))
     ap.add_argument("--options-bhav", default=str(OPTIONS_BHAV_DB))
+    ap.add_argument("--master", default=str(MASTER_DB))
     ap.add_argument("--dry", action="store_true", help="score dry-entry/dry-exit captures")
     ap.add_argument("--entry-date")
     ap.add_argument("--exit-date")
@@ -447,9 +516,9 @@ def main(argv=None):
     ed = date.fromisoformat(a.entry_date) if a.entry_date else None
     xd = date.fromisoformat(a.exit_date) if a.exit_date else None
     names, info = score_cycle(expiry, capture_db=a.capture_db, futures_db=a.futures,
-                              options_bhav_db=a.options_bhav, dry=a.dry, entry_date=ed,
-                              exit_date=xd, entry_only=a.entry_only, ban_file=a.ban_file,
-                              ca_file=a.ca_file)
+                              options_bhav_db=a.options_bhav, master_db=a.master, dry=a.dry,
+                              entry_date=ed, exit_date=xd, entry_only=a.entry_only,
+                              ban_file=a.ban_file, ca_file=a.ca_file)
     cov = ", ".join(f"{k} {v:.0%}" for k, v in info["coverage"].items())
     print(f"{role} {expiry}: universe {len(names)}, eligible {(names.status == 'eligible').sum()}, "
           f"excluded {info['excl']}; entry futures coverage {cov}")
@@ -465,6 +534,9 @@ def main(argv=None):
             write_cycle(a.cycles_db, expiry, role, names, info,
                         ed or sessions_before(expiry, ENTRY_OFFSET), xd or sessions_before(expiry, EXIT_OFFSET))
         return 0
+    for r in info["adjusted"].itertuples():
+        print(f"  adjusted in the hold: {r.underlying} strike {r.strike:.10g} -> {r.exit_strike:.10g}, lot "
+              f"{r.lot_size} -> {r.exit_lot}; exit price {f'x{r.factor:.10g}' if r.factor != 1 else 'as quoted'}")
     write_cycle(a.cycles_db, expiry, role, names, info, info["entry_date"], info["exit_date"])
     print(f"  cycle gross {info['cycle_gross']:+.2%}  net {info['cycle_net']:+.2%}  "
           f"fallback legs {info['fallback_legs']}")
