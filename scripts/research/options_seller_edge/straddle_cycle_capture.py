@@ -35,6 +35,7 @@ DEFAULT_DB = ROOT / "data" / "research" / "straddle_m10" / "capture.duckdb"
 MASTER_DB = ROOT / "data" / "instruments" / "nse_fo_instruments.duckdb"
 FUTURES_DB = ROOT / "data" / "market_data" / "futures_bhavcopy.duckdb"
 BAN_URL = "https://nsearchives.nseindia.com/content/fo/fo_secban.csv"
+BAN_ARCHIVE_URL = "https://nsearchives.nseindia.com/archives/fo/sec_ban/fo_secban_{:%d%m%Y}.csv"
 
 MIN_MONTHLY_NAMES = 100      # a stock monthly expiry lists ~210 names; weeklies/odd dates list <20
 ENTRY_OFFSET, EXIT_OFFSET = 10, 1
@@ -229,8 +230,10 @@ def coverage(con, run_id) -> dict:
     return dict(zip(keys, c))
 
 
-def fetch_artifacts(con, today: date, expiry: date, exit_day: date, http_get=None, ca_fetch=None):
-    """Archive the ban file and the forward corporate-action list, raw bytes, one row each."""
+def fetch_artifacts(con, today: date, expiry: date, exit_day: date, http_get=None, ca_fetch=None) -> dict:
+    """Archive the ban file and the forward corporate-action list, raw bytes, one row each.
+
+    Returns kind -> error, None when it is ok. A failed fetch keeps the reply it got, if any, with ok false."""
     import requests
     http_get = http_get or (lambda url: requests.get(
         url, headers={"User-Agent": "Mozilla/5.0"}, timeout=20))
@@ -238,24 +241,40 @@ def fetch_artifacts(con, today: date, expiry: date, exit_day: date, http_get=Non
         from scripts.csmp.download_corporate_actions import fetch as ca_fetch
     jobs = {"fo_secban": lambda: _ok_body(http_get(BAN_URL)),
             "ca_forward": lambda: ca_fetch(today + timedelta(days=1), exit_day)}
+    errors = {}
     for kind, job in jobs.items():
-        body, err = None, None
         try:
-            body = job()
-        except SystemExit as e:   # ca_fetch sys.exits on a bad NSE response
-            if "no data rows" in str(e):   # header-only: a valid "nothing announced"
-                body, err = b"", "no rows - none announced"
-            else:
-                err = f"SystemExit: {e}"
-        except Exception as e:
-            err = f"{type(e).__name__}: {e}"
+            body, err = job(), None
+        except (Exception, SystemExit) as e:   # ca_fetch sys.exits on too long a span
+            reply = getattr(e, "response", None)
+            body, err = None if reply is None else reply.content, f"{type(e).__name__}: {e}"
         con.execute("insert into artifacts values (?,?,?,?,?,?,?)",
-                    [today, expiry, kind, datetime.now(), body is not None, err, body])
+                    [today, expiry, kind, datetime.now(), err is None, err, body])
+        errors[kind] = err
+    return errors
 
 
 def _ok_body(resp) -> bytes:
     resp.raise_for_status()
     return resp.content
+
+
+def lost_lists_text(lost: dict, tag: str, today: date, expiry: date, exit_day: date, db: str) -> str:
+    """The alert for entry lists that were not captured: what D5 and D6 fall back on, and by when."""
+    out = [f"STRADDLE-M10 {tag} {today}: {' and '.join(lost)} NOT captured"]
+    if "ca_forward" in lost:
+        t9 = sessions_before(expiry, ENTRY_OFFSET - 1)
+        path = Path(db).with_name(f"ca_forward_{today}.csv").as_posix()
+        out += [f"Corporate-action list: {lost['ca_forward']}",
+                f"Run this in {ROOT} before {session_window('derivatives', t9)[0]:%H:%M} on {t9}, or the cycle "
+                f"has no corporate-action exclusion (D5):",
+                'python -c "import datetime, pathlib; from scripts.csmp.download_corporate_actions import fetch; '
+                f"pathlib.Path('{path}').write_bytes(fetch({today + timedelta(days=1)!r}, {exit_day!r}))\"",
+                f"Then score the cycle with --ca-file {path}"]
+    if "fo_secban" in lost:
+        out += [f"Ban file: {lost['fo_secban']}",
+                f"No deadline (D6): save {BAN_ARCHIVE_URL.format(today)} and score the cycle with --ban-file"]
+    return "\n".join(out)
 
 
 def pass_times(today: date, immediate: bool) -> list[tuple[str, datetime]]:
@@ -340,15 +359,17 @@ def main(argv=None, md=None, today=None, sleep=time.sleep, notify=_telegram, art
     con.execute(SCHEMA)
     con.close()
 
+    lost = {}
     if role == "entry":
+        exit_day = sessions_before(expiry, EXIT_OFFSET)
         con = duckdb.connect(a.db)
-        fetch_artifacts(con, today, expiry, sessions_before(expiry, EXIT_OFFSET),
-                        **(artifacts_kw or {}))
-        for kind, ok, err in con.execute(
-                "select kind, ok, error from artifacts where trade_date = ? and expiry = ? "
-                "order by fetched_ts desc limit 2", [today, expiry]).fetchall():
-            print(f"  artifact {kind}: {'ok' if ok else 'FAILED ' + str(err)}")
+        errors = fetch_artifacts(con, today, expiry, exit_day, **(artifacts_kw or {}))
         con.close()
+        for kind, err in errors.items():
+            print(f"  artifact {kind}: {'FAILED ' + err if err else 'ok'}")
+        lost = {kind: err for kind, err in errors.items() if err}
+        if lost and not a.dry_run:
+            notify(lost_lists_text(lost, tag, today, expiry, exit_day, a.db))
 
     results, alerted = [], False
     for label, planned in (passes(today) if passes else pass_times(today, a.immediate)):
@@ -377,7 +398,8 @@ def main(argv=None, md=None, today=None, sleep=time.sleep, notify=_telegram, art
     primary = dict(results).get("c-5")
     summary = (f"STRADDLE-M10 {tag} {today} (exp {expiry}): c-5 futures "
                f"{primary['fut_quoted']}/{primary['names']}, two-sided names "
-               f"{primary['names_two_sided']}" + (f"; FAILED passes {bad}" if bad else ""))
+               f"{primary['names_two_sided']}" + (f"; FAILED passes {bad}" if bad else "")
+               + (f"; NOT captured: {', '.join(lost)}" if lost else ""))
     print(summary)
     if not a.dry_run:
         notify(summary)
