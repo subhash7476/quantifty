@@ -15,8 +15,9 @@ Two mechanical defects in the STRADDLE-M10 tools, fixed before cycle 3's exit ca
 - **Alert.** A lost ban file or corporate-action list goes to Telegram at once, with the command to run and its deadline, 09:15 on the next session.
 - **Cycle 3's own list cannot be verified.** It was stored as 0 bytes on 2026-12-14, so the cycle carries no corporate-action exclusion. BOSCHLTD stays in the book.
 - On store copies, cycles 1 and 2 score the same before and after. Neither has been scored on the live store yet.
+- **Quote times.** The change log now records that the passes have run five minutes later since NSE's revised timetable of 2026-12-07 (primary pass 15:40). The rule counts back from the derivatives close, so the tool did not change.
 
-*Ref:* `scripts/research/options_seller_edge/straddle_cycle_evaluate.py`, `scripts/research/options_seller_edge/straddle_cycle_capture.py`, `scripts/csmp/download_corporate_actions.py`, `tests/options_seller_edge/`, `tests/csmp/test_download_corporate_actions.py`, `docs/reports/strategies/STOCK_STRADDLE_M10_CHANGE_LOG.md` (E3, M3, E4)
+*Ref:* `scripts/research/options_seller_edge/straddle_cycle_evaluate.py`, `scripts/research/options_seller_edge/straddle_cycle_capture.py`, `scripts/csmp/download_corporate_actions.py`, `tests/options_seller_edge/`, `tests/csmp/test_download_corporate_actions.py`, `docs/reports/strategies/STOCK_STRADDLE_M10_CHANGE_LOG.md` (E3, M3, E4, M4)
 
 ## 2026-12-18 — STRADDLE-M10 counts regular sessions only; the November cycle stands on its 11-06 entry
 

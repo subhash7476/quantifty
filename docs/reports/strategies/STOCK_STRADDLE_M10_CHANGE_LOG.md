@@ -14,6 +14,7 @@ the entries live here instead. **No entry may alter a rule in the pre-registrati
 | E3 | 2026-12-19 | `straddle_cycle_evaluate.py` | When a split or bonus falls inside a hold, the exit price is put on the entry's share basis before it is compared. The §6 bhavcopy fallback finds each contract under its exit-day symbol and strike. Before this, the price drop from the split counted as profit. | None. Applies §6's per-share formula to a contract the exchange has re-denominated. **Approved by the operator on 2026-12-19** |
 | M3 | 2026-12-19 | `download_corporate_actions.py`, `straddle_cycle_capture.py` | NSE's corporate-action reply is kept as sent and stored as ok only if it is a whole list, with no rows, one or many. A lost ban file or corporate-action list reaches the operator by Telegram at once. Before this, a list with one row, or a short reply that was not the list, was stored as "none announced" without the reply, and a failed fetch was only printed to the log. | None. Restores §5's "stored as raw bytes" and serves D5's fallback |
 | E4 | 2026-12-19 | `straddle_cycle_evaluate.py` | The cycle row's `ca_source` says "none announced" only for a stored list with a header and no rows. A stored body of 0 bytes is labelled unverifiable. Before this, 0 bytes read as "none announced". | None. Serves D5's disclosure |
+| M4 | 2026-12-19 | none (`core/market/session_schedule.py`) | Since 2026-12-07 the passes run five minutes later: 15:25, 15:35, **15:40 (primary)** and 15:43. NSE's revised timetable moved the derivatives close from 15:40 to 15:45, and the tool counts back from that close. The tool itself did not change. | None. D2 sets the passes in minutes before the derivatives close |
 
 ## E1 — how the scorer reads the rules
 
@@ -231,3 +232,27 @@ list with one row and a bad reply would all have left exactly that. The row stay
   today for cycle 1's hold, and 29 of 110 for cycle 2's. One of the splits it lacked was JSWDULUX, filed 20 days before the entry
   and only 10 days from its ex-date.
 - GAIL's dividend was filed on 2026-12-16, after the entry.
+
+## M4 — the passes follow the derivatives close
+
+**Logged on 2026-12-19, before any exit price of cycle 3 exists.**
+
+D2 takes the quotes 20, 10, 5 and 2 minutes before the derivatives close. The clock times beside it in the frozen text are those
+of the timetable at the freeze. NSE revised that timetable from 2026-12-07, so the same rule now gives later times:
+
+| | Until 2026-12-04 | From 2026-12-07 | Cash market at that moment |
+|---|---|---|---|
+| Closing auction | 15:15–15:35 | 15:30–15:40 | |
+| Derivatives close | 15:40 | 15:45 | |
+| c-20 | 15:20 | 15:25 | was in the auction, now still trading |
+| c-10 | 15:30 | 15:35 | in the auction, as before |
+| **c-5 (primary)** | 15:35 | **15:40** | auction just over, as before |
+| c-2 | 15:38 | 15:43 | closed, as before |
+
+- **D2's reason for the primary pass still holds:** the cash auction has ended and five minutes of F&O trading remain. So does
+  D4's: there is no T-10 bhavcopy at 15:40 either.
+- **No cycle mixes the two timetables.** Cycle 2 ended on 2026-11-20. Cycle 3 entered on 2026-12-14 and exits on 2026-12-28, both
+  on the new one.
+- **The first capture on the new timetable ran on time** (2026-12-14). At the primary pass 96.5 % of the option rows had a quote on
+  both sides, against 99.9 % at cycle 2's entry. All 218 names still had a two-sided pair within 5 % of the future.
+- **If NSE moves the close again,** `session_schedule` must have it before the next capture day. The tool has no other source.
