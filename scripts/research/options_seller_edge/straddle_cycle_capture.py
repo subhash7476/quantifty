@@ -28,7 +28,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from core.market.session_schedule import session_window  # noqa: E402
+from core.market.session_schedule import SPECIAL_SESSIONS, session_window  # noqa: E402
 from core.market.trading_calendar import is_session  # noqa: E402
 
 DEFAULT_DB = ROOT / "data" / "research" / "straddle_m10" / "capture.duckdb"
@@ -61,7 +61,13 @@ create table if not exists artifacts (
 """
 
 
-def sessions_before(expiry: date, n: int, session_fn=is_session) -> date:
+def is_regular_session(d: date) -> bool:
+    """A session the pre-registration counts (D10). `is_session` is also True for special sessions
+    such as a Muhurat, which can fall on a weekday; those are not counted."""
+    return is_session(d) and d not in SPECIAL_SESSIONS
+
+
+def sessions_before(expiry: date, n: int, session_fn=is_regular_session) -> date:
     """The n-th regular trading session strictly before `expiry`."""
     d, seen = expiry, 0
     while seen < n:
@@ -78,7 +84,7 @@ def monthly_expiries(master: duckdb.DuckDBPyConnection, snap: date) -> list[date
     return [date.fromisoformat(str(e)) for e, n in rows if n >= MIN_MONTHLY_NAMES]
 
 
-def cycle_role(today: date, expiries: list[date], session_fn=is_session):
+def cycle_role(today: date, expiries: list[date], session_fn=is_regular_session):
     """('entry'|'exit', expiry) when today is T-10 / T-1 of the next monthly expiry, else None."""
     upcoming = [e for e in expiries if e > today]
     if not upcoming:

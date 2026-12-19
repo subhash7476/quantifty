@@ -30,8 +30,8 @@ def _chain(und, fut, strikes, bid=5.0, ask=5.2, lot=100):
 
 
 class Store:
-    def __init__(self, path):
-        self.path = str(path)
+    def __init__(self, path, expiry=EXP):
+        self.path, self.expiry = str(path), expiry
         con = duckdb.connect(self.path)
         con.execute(cap.SCHEMA)
         con.close()
@@ -41,7 +41,7 @@ class Store:
         rid = f"{role}-{day}-{label}"
         planned = datetime.combine(day, datetime.min.time()) + timedelta(hours=15, minutes=35)
         con.execute("insert into capture_runs values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    [rid, role, EXP, day, label, planned, planned + timedelta(seconds=late_s),
+                    [rid, role, self.expiry, day, label, planned, planned + timedelta(seconds=late_s),
                      planned, day, len(rows), len(rows), 0, None])
         frame = pd.DataFrame([dict(run_id=rid, **r) for r in rows],  # noqa: F841
                              columns=list(cap.QUOTE_COLS))
@@ -51,7 +51,7 @@ class Store:
     def artifact(self, kind, body, day=ENTRY):
         con = duckdb.connect(self.path)
         con.execute("insert into artifacts values (?,?,?,?,?,?,?)",
-                    [day, EXP, kind, datetime.now(), body is not None, None, body])
+                    [day, self.expiry, kind, datetime.now(), body is not None, None, body])
         con.close()
 
 
@@ -64,7 +64,7 @@ def _sessions_back(last, n):
     return sorted(out)
 
 
-def _futures(path, names_days, last=T11):
+def _futures(path, names_days, last=T11, expiry=EXP):
     """names_days: {underlying: number of consecutive front-future sessions ending at `last`}."""
     con = duckdb.connect(str(path))
     con.execute("create table futures_bhavcopy (underlying varchar, inst_type varchar, "
@@ -75,7 +75,7 @@ def _futures(path, names_days, last=T11):
         px = 100.0
         for d in _sessions_back(last, n):
             px *= float(np.exp(rng.normal(0, 0.01)))
-            rows.append((name, "FUTSTK", EXP, d, px))
+            rows.append((name, "FUTSTK", expiry, d, px))
     con.executemany("insert into futures_bhavcopy values (?,?,?,?,?)", rows)
     con.close()
 
@@ -214,7 +214,56 @@ def test_a_missing_exit_mark_refuses_to_score_rather_than_guess(tmp_path):
         ev.score_cycle(EXP, **kw)
 
 
+# ------------------------------------------------------------------ section 2: the captured session
+
+EXIT_A = [_q("O|A100CE", "A", "CE", 100.0, ask=2.0), _q("O|A100PE", "A", "PE", 100.0, ask=1.0)]
+
+
+def test_the_november_cycle_is_scored_on_its_11_06_capture_not_voided_on_the_muhurat(tmp_path):
+    nov, entry, exit_ = date(2026, 11, 23), date(2026, 11, 6), date(2026, 11, 20)
+    s = Store(tmp_path / "cap.duckdb", nov)
+    s.run("entry", entry, "c-5", _chain("A", 100, [100]))
+    s.run("exit", exit_, "c-5", EXIT_A)
+    _futures(tmp_path / "f.duckdb", {"A": 80}, last=exit_, expiry=nov)   # holds the 11-08 session too
+    _opt_bhav(tmp_path / "o.duckdb")
+    _, info = ev.score_cycle(nov, capture_db=s.path, futures_db=str(tmp_path / "f.duckdb"),
+                             options_bhav_db=str(tmp_path / "o.duckdb"))
+    assert info["void_reason"] is None
+    assert (info["entry_date"], info["exit_date"]) == (entry, exit_)
+
+
+def test_an_entry_captured_off_the_calendar_date_refuses_rather_than_voids(tmp_path):
+    kw = _cycle(tmp_path, {}, {}, names_days={"A": 70})
+    Store(kw["capture_db"]).run("entry", date(2026, 10, 13), "c-5", _chain("A", 100, [100]))
+    with pytest.raises(RuntimeError, match="2026-10-13.*2026-10-12"):
+        ev.score_cycle(EXP, **kw)
+
+
+def test_an_exit_captured_off_the_calendar_date_refuses_rather_than_falls_back(tmp_path):
+    marks = [("A", EXP, 100.0, t, 2.0, 2.0, 5, EXIT) for t in ("CE", "PE")]
+    kw = _cycle(tmp_path, {"c-5": _chain("A", 100, [100])}, {}, names_days={"A": 70}, bhav=marks)
+    Store(kw["capture_db"]).run("exit", date(2026, 10, 23), "c-5", EXIT_A)
+    with pytest.raises(RuntimeError, match="2026-10-23.*2026-10-26"):
+        ev.score_cycle(EXP, **kw)
+
+
+def test_a_dry_capture_is_scored_on_the_entry_date_it_is_given(tmp_path):
+    day = date(2026, 9, 28)                                              # a rehearsal, not a T-10
+    s = Store(tmp_path / "cap.duckdb")
+    s.run("dry-entry", day, "c-5", _chain("A", 100, [100]))
+    _futures(tmp_path / "f.duckdb", {"A": 70}, last=date(2026, 9, 25))
+    names, info = ev.score_cycle(EXP, dry=True, entry_only=True, entry_date=day, capture_db=s.path,
+                                 futures_db=str(tmp_path / "f.duckdb"))
+    assert info["void_reason"] is None
+    assert list(names.status) == ["eligible"]
+
+
 # ------------------------------------------------------------------ section 8
+
+def test_a_cycle_with_no_entry_capture_at_all_is_still_void(tmp_path):
+    _, info = ev.score_cycle(EXP, **_cycle(tmp_path, {}, {}, names_days={"A": 70}))
+    assert info["void"] and "coverage 0%" in info["void_reason"]
+
 
 def test_entry_capture_below_coverage_voids_the_cycle(tmp_path):
     rows = _chain("A", 100, [100]) + [_q(f"F|Z{i}", f"Z{i}", "FUT", None, status="missing") for i in range(5)]

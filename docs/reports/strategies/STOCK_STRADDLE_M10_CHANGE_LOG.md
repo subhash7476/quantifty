@@ -9,6 +9,8 @@ the entries live here instead. **No entry may alter a rule in the pre-registrati
 |---|---|---|---|---|
 | M1 | 2026-09-28 | `straddle_cycle_capture.py` | `--immediate` and a manual `--role entry\|exit` now refuse to run without `--dry-run` (exit 2). Only the calendar-driven scheduled run can write production `entry`/`exit` rows. Before this, a manual non-dry run could give a cycle a second entry capture the pre-registration does not define. | None. Protects §5 and §8 |
 | E1 | 2026-09-28 | `straddle_cycle_evaluate.py` (new) | The offline scorer implementing §3 (U1–U5), §4, §6, §7, §8, §1 and §9 from the capture store. It reads no forward P&L to choose anything. | None. Implements the frozen rules |
+| M2 | 2026-12-18 | `straddle_cycle_capture.py` | T-10 and T-1 count regular sessions only: `is_session`, and not in `session_schedule.SPECIAL_SESSIONS`. Both `sessions_before` and `cycle_role` use it. Before this, every session in the calendar counted, so registering the 2026-11-08 Muhurat moved T-10 of the 2026-11-23 expiry from 11-06 to 11-08. | None. Restores §2 and D10 |
+| E2 | 2026-12-18 | `straddle_cycle_evaluate.py` | The scorer counts sessions as M2 does. It also refuses a cycle whose entry or exit capture is dated only on days other than T-10 or T-1. Before this, it recorded such an entry as void and priced such an exit on the §6 fallback. | None. Protects §8 and §6 |
 
 ## E1 — how the scorer reads the rules
 
@@ -45,3 +47,67 @@ Evaluating the 2026-09-28 dry-run capture as if it were an entry, for the 2026-1
 - U5 excluded 0.
 
 This checks the mechanics only. No return was computed, and the dry capture is not a cycle.
+
+## M2 / E2 — the 2026-11-08 Muhurat and the November cycle
+
+**The defect.** §2 and D10 count regular sessions only. They name the Sunday 2026-11-08 Muhurat as one that does not count,
+and §2 pins cycle 2 (expiry 2026-11-23) to entry 2026-11-06 and exit 2026-11-20. The code counted
+`trading_calendar.is_session`, which is also True for a special session. The two agreed until commit `6d55274` registered
+11-08 in the calendar on 2026-11-18. From then on the code put T-10 of that expiry on 11-08. T-1 did not move.
+
+**What the November cycle used,** read on 2026-12-18 from a copy of `capture.duckdb`:
+
+| | Entry | Exit |
+|---|---|---|
+| Date | **Fri 2026-11-06** | **Fri 2026-11-20** |
+| Passes | 4, each started within 0.1 s of plan | 4, each within 0.1 s |
+| Futures quoted | 218 of 218 on every pass | 218 of 218 on every pass |
+| Artifacts | Ban file stamped 06-NOV-2026; corporate-action list of 29 rows, ex-dates 11-09 to 11-20 | none needed |
+
+- These are the dates §2 pins. The store holds nothing dated 11-07 to 11-09.
+- The entry was right because it ran 12 days before the calendar changed.
+- One held name was adjusted during the hold. ONGC's strikes fell by Rs 8 on 2026-11-12, for an interim dividend that was
+  not on the entry list, so under D5 it stays in the book. Its keys and lot did not change, so its entry and exit prices
+  compare per share. No other contract held in cycle 1 or 2 changed strike or lot between entry and exit.
+- **No recorded result is wrong.** There is no `cycles.duckdb` beside the capture store and no trace of a scorer run
+  elsewhere, so no cycle has been scored yet, cycle 1 included.
+
+**What the old scorer would have written.** Run on copies, it looked for the entry on 11-08, found no passes, and recorded
+the cycle as **VOID, "entry capture futures coverage 0%"**, with exit status 0. The cycle would have left the count, and
+under §8 the window would have grown by one. With the change, the same copies score on 11-06 and 11-20: universe 218,
+207 eligible (U2 1, U3 10, U4 0, U5 0), no leg on the fallback. That was a check on copies, not the cycle's recorded
+score, so its return is left out here.
+
+**Order of work.** The rule came from the frozen text, and the fix was committed (`dc66c08`) before any November return was
+computed.
+
+**How the code now reads D10:**
+
+1. A regular session is a date where `is_session` is True and which is not in `session_schedule.SPECIAL_SESSIONS`.
+2. This covers a Muhurat on a weekday, which a weekend rule would miss. For the 2025-10-28 expiry, T-10 is 10-10; counting
+   the Tuesday 10-21 Muhurat would give 10-13.
+3. A weekend session on the standard schedule, such as the Saturday 2025-02-01 Budget session, **is** counted: it is in
+   `is_session` and not in `SPECIAL_SESSIONS`. None is known for the rest of the window. 1 February falls on a Monday, a
+   Tuesday and a Thursday in 2027, 2028 and 2029.
+4. U3's 20-day and 60-day windows still use every futures-bhavcopy date, 11-08 included, because §3 defines them "as in
+   `build_stock_straddles.py`".
+
+**Other cycles:**
+
+- **Cycles 1 and 3 are unchanged,** and so is the 2026-12-28 exit capture. From 2026-10-01 to 2026-12-31 the old and new
+  counts differ only on 11-06 and 11-08.
+- **October 2028 has the same exposure.** The Muhurat is expected on Tuesday 2028-10-17, inside the hold of the 2028-10-31
+  expiry whatever holidays NSE declares. With no holiday in that hold, the old count would put T-10 on the Muhurat itself.
+- **October 2027 does not.** Friday 2027-10-29 falls between the October expiry and the November entry.
+- Both dates come from panchang calendars. NSE has published neither year.
+
+**Obligations that follow:**
+
+- Put a Muhurat in `SPECIAL_SESSIONS` before the T-10 of the cycle that contains it. One that is missing there counts as a
+  normal session if it falls on a weekday, or if it was added to `ADDITIONAL_SESSIONS` alone. The capture then runs on the
+  wrong day.
+- If the scorer refuses a cycle under E2, its message gives the captured date and the calendar's date. Settle which is right
+  and log it here. If the capture is the wrong one, the cycle is void under §8; the scorer does not record that by itself.
+
+**Left as it is.** If a special session ever fell directly before an entry day, the scorer would stop at U3 with
+"futures_bhavcopy ends …; U3 needs T-11 = …". That is a refusal, not a wrong score, and no known cycle has that layout.
