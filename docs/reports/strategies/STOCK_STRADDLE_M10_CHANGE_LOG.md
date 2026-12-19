@@ -11,7 +11,7 @@ the entries live here instead. **No entry may alter a rule in the pre-registrati
 | E1 | 2026-09-28 | `straddle_cycle_evaluate.py` (new) | The offline scorer implementing §3 (U1–U5), §4, §6, §7, §8, §1 and §9 from the capture store. It reads no forward P&L to choose anything. | None. Implements the frozen rules |
 | M2 | 2026-12-18 | `straddle_cycle_capture.py` | T-10 and T-1 count regular sessions only: `is_session`, and not in `session_schedule.SPECIAL_SESSIONS`. Both `sessions_before` and `cycle_role` use it. Before this, every session in the calendar counted, so registering the 2026-11-08 Muhurat moved T-10 of the 2026-11-23 expiry from 11-06 to 11-08. | None. Restores §2 and D10 |
 | E2 | 2026-12-18 | `straddle_cycle_evaluate.py` | The scorer counts sessions as M2 does. It also refuses a cycle whose entry or exit capture is dated only on days other than T-10 or T-1. Before this, it recorded such an entry as void and priced such an exit on the §6 fallback. | None. Protects §8 and §6 |
-| E3 | 2026-12-19 | `straddle_cycle_evaluate.py` | When a split or bonus falls inside a hold, the exit price is put on the entry's share basis before it is compared. The §6 bhavcopy fallback finds each contract under its exit-day symbol and strike. Before this, the price drop from the split counted as profit. | None. Applies §6's per-share formula to a contract the exchange has re-denominated. **Merged only with the operator's yes** |
+| E3 | 2026-12-19 | `straddle_cycle_evaluate.py` | When a split or bonus falls inside a hold, the exit price is put on the entry's share basis before it is compared. The §6 bhavcopy fallback finds each contract under its exit-day symbol and strike. Before this, the price drop from the split counted as profit. | None. Applies §6's per-share formula to a contract the exchange has re-denominated. **Approved by the operator on 2026-12-19** |
 | M3 | 2026-12-19 | `download_corporate_actions.py`, `straddle_cycle_capture.py` | NSE's corporate-action reply is kept as sent and stored as ok only if it is a whole list, with no rows, one or many. A lost ban file or corporate-action list reaches the operator by Telegram at once. Before this, a list with one row, or a short reply that was not the list, was stored as "none announced" without the reply, and a failed fetch was only printed to the log. | None. Restores §5's "stored as raw bytes" and serves D5's fallback |
 | E4 | 2026-12-19 | `straddle_cycle_evaluate.py` | The cycle row's `ca_source` says "none announced" only for a stored list with a header and no rows. A stored body of 0 bytes is labelled unverifiable. Before this, 0 bytes read as "none announced". | None. Serves D5's disclosure |
 
@@ -117,8 +117,8 @@ computed.
 
 ## E3 — a split, bonus or dividend inside a hold
 
-**Written down on 2026-12-19, before any exit price of cycle 3 exists.** That exit capture runs on 2026-12-28. This entry is
-merged only with the operator's yes.
+**Written down on 2026-12-19, before any exit price of cycle 3 exists.** That exit capture runs on 2026-12-28. The operator
+approved the reading on 2026-12-19, as it stood at commit `e16a28b`.
 
 **What is coming.** BOSCHLTD is in cycle 3's book (entry 2026-12-14). On 2026-12-23 it splits 5-for-1 and issues 3 bonus shares
 for each one held, so one share becomes 20.
