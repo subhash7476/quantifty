@@ -431,7 +431,16 @@ def test_main_reports_the_adjustment_and_writes_to_a_store_scored_before_it(tmp_
         ("X", None), ("BOSCHLTD", 20.0)]
 
 
-# ------------------------------------------------------------------ change log E4: a list that was not kept
+# ------------------------------------------------------------------ change logs M3 and E4: the stored list
+
+def test_a_reply_kept_from_a_failed_fetch_is_not_read_as_a_list(tmp_path):
+    kw = _cycle(tmp_path, {"c-5": _chain("A", 100, [100])}, {"c-5": EXIT_A}, {"A": 70},
+                ca='"A","x","EQ","Bonus 1:1","10","20-Oct-2026","20-Oct-2026"\n')
+    _sql(kw["capture_db"], "update artifacts set ok = false where kind = 'ca_forward'")
+    names, info = ev.score_cycle(EXP, **kw)
+    assert names.status.tolist() == ["eligible"] and info["ca_source"] == "none (no CA list)"
+
+
 
 def test_the_ca_source_tells_an_empty_list_from_one_that_was_not_kept():
     empty = b"\xef\xbb\xbf" + CA_HDR.strip().encode()                       # NSE's empty reply: the header alone

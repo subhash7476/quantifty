@@ -16,6 +16,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -29,9 +31,7 @@ RAW_DIR = ROOT / "data" / "market_data" / "corporate_actions_raw"
 API = "https://www.nseindia.com/api/corporates-corporateActions"
 FMT = "%d-%m-%Y"
 MAX_SPAN_DAYS = 365
-NEWLINE = b"\n"
-BOM = b"\xef\xbb\xbf"
-HEADER = b'"SYMBOL"'
+COLUMNS = {"SYMBOL", "PURPOSE", "EX-DATE"}
 
 
 def _session():
@@ -63,7 +63,22 @@ def _latest_archived_end() -> date:
     return max(ends)
 
 
+def list_rows(body: bytes) -> list[list[str]]:
+    """The rows of a CF-CA list, which may be none; ValueError or csv.Error if `body` is not a whole list.
+
+    NSE puts a newline before each row and none at the end, so newlines do not tell an empty list
+    from a one-row list or from a reply that is not the list."""
+    lines = list(csv.reader(io.StringIO(body.decode("utf-8-sig")), strict=True))
+    if not lines or not COLUMNS <= set(lines[0]):
+        raise ValueError("no list header")
+    if any(len(line) != len(lines[0]) for line in lines):
+        raise ValueError("a row is cut off")
+    return lines[1:]
+
+
 def fetch(frm: date, to: date) -> bytes:
+    """NSE's list for [frm, to] as sent, also when it has no rows. Any other reply raises a
+    RequestException that carries it in `response`."""
     if (to - frm).days > MAX_SPAN_DAYS:
         sys.exit(f"Span {frm}..{to} exceeds {MAX_SPAN_DAYS} days; NSE rejects wide ranges.")
     s = _session()
@@ -74,13 +89,11 @@ def fetch(frm: date, to: date) -> bytes:
     # as latin-1 and re-encoding yields C3AF C2BB C2BF instead of EFBBBF — a double-encoded
     # BOM that mangles the first column name for every downstream reader.
     body = r.content
-    if "text/html" in r.headers.get("Content-Type", "") or body.lstrip().startswith(b"<"):
-        sys.exit("NSE returned an HTML shell, not CSV — the gate-(a) G4 failure mode. "
-                 "Refusing to write a wrong-content file.")
-    if body.count(NEWLINE) < 2:
-        sys.exit(f"Response has no data rows ({len(body)} bytes) — refusing to write.")
-    if not (body.startswith(BOM + HEADER) or body.startswith(HEADER)):
-        sys.exit(f"Unexpected header bytes {body[:16]!r} — refusing to write.")
+    try:
+        list_rows(body)
+    except (ValueError, csv.Error) as e:
+        raise requests.RequestException(f"NSE's reply is not the corporate-action list ({e}): "
+                                        f"{len(body)} bytes, {body[:60]!r}", response=r) from e
     return body
 
 
@@ -102,9 +115,11 @@ def main():
         sys.exit(f"{out.name} already exists — refusing to overwrite.")
 
     body = fetch(frm, to)
+    rows = list_rows(body)
+    if not rows:    # an empty file would still count as covered, and NSE adds actions late
+        sys.exit(f"NSE lists no corporate action for {frm} -> {to} — refusing to write.")
     out.write_bytes(body)
-    n_rows = body.count(NEWLINE) - 1
-    print(f"Wrote {out.name}: {len(body):,} bytes, {n_rows} rows ({frm} -> {to})")
+    print(f"Wrote {out.name}: {len(body):,} bytes, {len(rows)} rows ({frm} -> {to})")
 
 
 if __name__ == "__main__":
