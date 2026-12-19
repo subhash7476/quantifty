@@ -392,7 +392,7 @@ def test_a_change_the_reading_does_not_cover_stops_the_scorer(tmp_path):
 def test_a_master_without_the_exit_day_stops_the_scorer(tmp_path):
     kw = _cycle(tmp_path, {"c-5": _chain("A", 100, [100])}, {"c-5": EXIT_A}, {"A": 70})
     _sql(kw["master_db"], "update instruments set snapshot_date = '2026-10-23'")
-    with pytest.raises(RuntimeError, match="2026-10-26"):
+    with pytest.raises(RuntimeError, match="no 2026-10-26 snapshot"):
         ev.score_cycle(EXP, **kw)
 
 
@@ -440,6 +440,14 @@ def test_a_reply_kept_from_a_failed_fetch_is_not_read_as_a_list(tmp_path):
     names, info = ev.score_cycle(EXP, **kw)
     assert names.status.tolist() == ["eligible"] and info["ca_source"] == "none (no CA list)"
 
+
+
+def test_a_ca_file_that_is_not_the_list_stops_the_scorer(tmp_path):
+    kw = _cycle(tmp_path, {"c-5": _chain("A", 100, [100])}, {"c-5": EXIT_A}, {"A": 70})
+    page = tmp_path / "ca_forward.csv"                                      # a block page saved as the list
+    page.write_bytes(b"<!DOCTYPE html>\n<html>\n<body>Access Denied</body>\n</html>")
+    with pytest.raises(ValueError, match="no list header"):
+        ev.score_cycle(EXP, ca_file=str(page), **kw)
 
 
 def test_the_ca_source_tells_an_empty_list_from_one_that_was_not_kept():

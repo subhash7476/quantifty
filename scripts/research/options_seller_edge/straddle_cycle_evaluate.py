@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 from core.execution.options.fees import option_order_fees  # noqa: E402  (read-only import)
+from scripts.csmp.download_corporate_actions import list_rows  # noqa: E402
 from scripts.research.options_seller_edge.straddle_cycle_capture import (  # noqa: E402
     DEFAULT_DB, ENTRY_OFFSET, EXIT_OFFSET, FUTURES_DB, MASTER_DB, MIN_FUT_COVERAGE, sessions_before)
 
@@ -223,6 +224,7 @@ def ca_excluded(body: bytes | None, entry_date: date, exit_date: date, fut_ltp: 
         return set(), "none (no CA list)"
     if not body:    # stored before change log M3
         return set(), "unverifiable (0 bytes: an empty list, a one-row list or a bad reply)"
+    list_rows(body)    # raises: a saved web page or a cut-off file would read as a list without names
     out, rows = set(), list(csv.DictReader(io.StringIO(body.decode("utf-8-sig"))))
     for row in rows:
         sym = (row.get("SYMBOL") or "").strip()

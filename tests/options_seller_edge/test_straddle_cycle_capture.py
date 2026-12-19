@@ -293,8 +293,17 @@ def test_the_alerts_command_fetches_the_hold_and_writes_a_file_for_the_scorer(tm
         assert f.read() == CA_ONE
 
 
+def test_a_fetch_that_exits_does_not_stop_the_capture(tmp_path):
+    def too_long(frm, to):
+        raise SystemExit("span too long")
+    rc, sent = _run_main(tmp_path, _FullMD(), date(2026, 10, 12), ca_fetch=too_long)
+    con = duckdb.connect(str(tmp_path / "cap.duckdb"), read_only=True)
+    assert rc == 0 and "span too long" in sent[0]
+    assert con.execute("select count(distinct pass_label) from capture_runs").fetchone()[0] == 4
+
+
 def test_an_entry_with_both_lists_sends_only_the_summary(tmp_path):
-    rc, sent = _run_main(tmp_path, _FullMD(), date(2026, 10, 12), http_get=lambda url: _reply(b"ban list"))
+    rc, sent = _run_main(tmp_path, _FullMD(), date(2026, 10, 12), http_get=lambda url: _reply(b"Securities in Ban For Trade Date 12-OCT-2026:"))
     assert rc == 0 and len(sent) == 1 and "NOT captured" not in sent[0]
 
 

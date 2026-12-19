@@ -175,6 +175,9 @@ strike falls by Rs 5; lots and positions stay. Its exit prices are used as quote
   factor is 1 and no leg used the fallback. ONGC is the only adjusted name in either book. The returns were compared, not read.
 - **Every stock contract change in the master since 2026-08-03 gets the factor it should.** TECHM's 1:1 bonus gives 2. Six
   dividend adjustments and seven lot revisions give 1. None is refused.
+- **New terms never show a day early.** Five adjustments have a master snapshot on the session before the ex-date (INFY,
+  COALINDIA, PETRONET, ONGC, TECHM). Each time it still has the old terms, and the ex-date's snapshot has the new ones. So an
+  ex-date on the expiry day, after the exit, leaves the exit price alone.
 - **Cycle 3 in rehearsal,** with entry-day quotes standing in for the exit and the published terms for BOSCHLTD and GAIL. The old
   scorer books BOSCHLTD at +95 % of premium. The new one books −1.9 % before fees, which is the bid-ask spread. No other row
   differs.
@@ -201,7 +204,8 @@ none announced".
 
 - D5's "stored ok/empty" is read as: ok, with a list that has no rows. Its header is kept, because §5 asks for raw bytes.
 - The scorer reads only rows stored as ok, so a kept bad reply never acts as a list.
-- The alert gives D5's command and its deadline, 09:15 on T-9. The file it writes goes to the scorer with `--ca-file`.
+- The alert gives D5's command and its deadline, 09:15 on T-9. The file it writes goes to the scorer with `--ca-file`,
+  which stops on a file that is not a whole list.
 - A lost ban file is in the same alert, with D6's dated archive. That has no deadline.
 - The exit status is unchanged: §5 lists what makes it non-zero, and a lost list is not on that list.
 

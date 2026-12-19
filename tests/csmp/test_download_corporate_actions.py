@@ -36,9 +36,10 @@ def test_fetch_returns_every_whole_list_as_sent(monkeypatch, body):
 
 @pytest.mark.parametrize("body", [
     b"", b"<!DOCTYPE html>\n<html>\n<body>Access Denied</body>\n</html>", b'{"message": "try again later"}',
-    EMPTY[:50], TWO[:-40], TWO[:-8], b"\xff\xfe\x00", ONE.replace(b"EX-DATE", b"DATE")],
+    EMPTY[:50], TWO[:TWO.rindex(b"Dividend")], TWO[:TWO.rindex(b',"-"')], TWO[:-1], b"\xff\xfe\x00",
+    ONE.replace(b"EX-DATE", b"DATE")],
     ids=["nothing", "web page", "json", "cut in the header", "cut in a field", "cut between fields",
-         "not text", "another report"])
+         "cut in the last field", "not text", "another report"])
 def test_fetch_refuses_any_other_reply_and_hands_it_over(monkeypatch, body):
     _nse_sends(monkeypatch, body)
     with pytest.raises(requests.RequestException) as e:
