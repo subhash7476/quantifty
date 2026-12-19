@@ -148,7 +148,9 @@ This is applied only when the shares themselves were divided:
 | Anything else | | | none: the scorer stops |
 
 1. **Where the terms come from.** Entry strike and lot are in the capture store. Exit-day strike and lot come from the instrument
-   master's snapshot dated the exit day. The store cannot give them: its exit rows repeat the entry's strike and lot.
+   master's snapshot dated the exit day. The store cannot give them: its exit rows repeat the entry's strike and lot. An older
+   snapshot will not do, even if the exit pass used one. Taken before the adjustment, it would show no change, and the split would
+   count as profit again.
 2. **Every strike captured for the name at entry is compared**, not only the one sold. One strike alone cannot show whether it
    was divided or reduced.
 3. **Rounding.** The exchange rounds strikes to the nearest tick and lots to the nearest whole share. After undoing the factor,
@@ -185,8 +187,16 @@ strike falls by Rs 5; lots and positions stay. Its exit prices are used as quote
   for 36 of the 38 ONGC contracts held in cycle 2, and nothing for ICICIPRULI's 36 in cycle 1, which became ICICILIFE on
   2026-10-23.
 
-**When cycle 3 is scored,** check the lines the scorer prints for adjusted names. BOSCHLTD should show strike 57500 -> 2875,
-lot 25 -> 500 and x20; GAIL strike 200 -> 195, the same lot and "as quoted".
+**For cycle 3:**
+
+- **On 2026-12-28, see that the master has that day's snapshot.** The capture names the one it used in its first line, in
+  `data/ops/logs/straddle_capture_2026-12-28.log`: `exit 2026-12-28 expiry 2026-12-29 master 2026-12-28`. If it names an earlier
+  date, run `python scripts/fetch_instrument_master.py` in `F:\Nifty` the same day, once the stack has stopped at 15:50. The
+  snapshot cannot be made later, and without it the scorer stops.
+- **Score it without `--ca-file`.** A list fetched after 09:15 on 2026-12-15 is too late for D5 (see M3), and the scorer cannot tell
+  when a file was fetched.
+- **Check the lines the scorer prints for adjusted names.** BOSCHLTD should show strike 57500 -> 2875, lot 25 -> 500 and x20; GAIL
+  strike 200 -> 195, the same lot and "as quoted".
 
 ## M3 / E4 — a corporate-action list that may have been lost
 
