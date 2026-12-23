@@ -32,6 +32,7 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import duckdb
+import requests
 
 from core.data import options_wall_store as store
 from core.data import options_provider
@@ -325,8 +326,9 @@ class WallPoller:
                         qresp = market_data.fetch_quotes_batch(keys)
                         quotes = qresp.get("quotes", {})
                         if qresp.get("error"):
-                            self._record_step("quotes", name,
-                                              RuntimeError(qresp["error"]))
+                            kind = (requests.RequestException if qresp.get("transient")
+                                    else RuntimeError)
+                            self._record_step("quotes", name, kind(qresp["error"]))
                         else:
                             self._record_step("quotes", name)
                     # attach bid/ask to the in-memory rows so the executor's spread
