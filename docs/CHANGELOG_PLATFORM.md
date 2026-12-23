@@ -6,6 +6,10 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-23 — Options-wall quote timeouts no longer alert one by one
+
+The poller rewrapped a quote network error as `RuntimeError`, so `health.classify` called it structural and sent a Telegram message on the first 5-second timeout (176 failed quote calls on 2026-12-22). `fetch_quotes_batch` now marks a network error `transient`, and the poller alerts on it after 10 in a row, as for other network errors. HTTP errors, a missing token and bad JSON still alert at once. The 5-second timeout is unchanged, so the snapshots without bid/ask remain.
+
 ## 2026-12-19 — STRADDLE-M10 scores a split inside a hold per entry share; a lost entry list reaches the operator
 
 Two mechanical defects in the STRADDLE-M10 tools, fixed before cycle 3's exit capture on 2026-12-28. The frozen pre-registration is untouched.

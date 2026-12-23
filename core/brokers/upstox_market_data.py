@@ -106,7 +106,8 @@ class UpstoxMarketData:
                 timeout=5,
             )
         except requests.RequestException as e:
-            return {"quotes": {}, "error": f"{type(e).__name__}: {e}"}
+            return {"quotes": {}, "error": f"{type(e).__name__}: {e}",
+                    "transient": True}
 
         if resp.status_code != 200:
             return {"quotes": {}, "error": f"Upstox HTTP {resp.status_code}"}
