@@ -176,8 +176,9 @@ CAS_ISIN = {"AAA": "INE000A01011", "BBB": "INE000B01011"}
 def _write_1m(path, bars):
     con = duckdb.connect(str(path))
     con.execute("CREATE TABLE candles (symbol VARCHAR, timeframe VARCHAR, timestamp TIMESTAMP, "
-                "close DOUBLE, volume BIGINT)")
-    con.executemany("INSERT INTO candles VALUES (?, '1m', ?, ?, ?)", bars)
+                "open DOUBLE, high DOUBLE, low DOUBLE, close DOUBLE, volume BIGINT)")
+    con.executemany("INSERT INTO candles VALUES (?, '1m', ?, ?, ?, ?, ?, ?)",
+                    [(key, ts, close, close, close, close, vol) for key, ts, close, vol in bars])
     con.close()
 
 
@@ -188,7 +189,8 @@ def cas_stores(tmp_path, monkeypatch):
     fut.execute("CREATE TABLE futures_bhavcopy (trade_date DATE, underlying VARCHAR, inst_type VARCHAR, "
                 "expiry_dt DATE, close DOUBLE, settle DOUBLE, val_in_lakh DOUBLE)")
     eq = duckdb.connect(str(tmp_path / "eq.duckdb"))
-    eq.execute("CREATE TABLE equity_bhavcopy (trade_date DATE, symbol VARCHAR, series VARCHAR, close DOUBLE)")
+    eq.execute("CREATE TABLE equity_bhavcopy (trade_date DATE, symbol VARCHAR, series VARCHAR, "
+               "open DOUBLE, high DOUBLE, low DOUBLE, close DOUBLE)")
     eq.execute("CREATE TABLE equity_bhavcopy_adjusted (trade_date DATE, symbol VARCHAR, series VARCHAR, close DOUBLE)")
     eq.execute("CREATE TABLE symbol_entity_intervals (symbol VARCHAR, valid_from DATE, valid_to DATE, entity VARCHAR)")
     eq.execute("CREATE TABLE instrument_master (symbol VARCHAR, series VARCHAR, isin VARCHAR)")
@@ -198,7 +200,7 @@ def cas_stores(tmp_path, monkeypatch):
     for d in CAS_DAYS:
         bars = []
         for u, isin in CAS_ISIN.items():
-            eq.execute("INSERT INTO equity_bhavcopy VALUES (?, ?, 'EQ', 100.0)", [d, u])
+            eq.execute("INSERT INTO equity_bhavcopy VALUES (?, ?, 'EQ', 98.5, 100.0, 98.5, 100.0)", [d, u])
             eq.execute("INSERT INTO equity_bhavcopy_adjusted VALUES (?, ?, 'EQ', 100.0)", [d, u])
             for x in CAS_EXPIRIES:
                 fut.execute("INSERT INTO futures_bhavcopy VALUES (?, ?, 'FUTSTK', ?, 101.0, 101.0, 900)", [d, u, x])
@@ -236,6 +238,69 @@ def test_post_cas_name_without_a_continuous_bar_fails_the_build(cas_stores, monk
     with pytest.raises(RuntimeError, match=r"2026-08-04.*BBB"):
         _run(monkeypatch)
     assert not B.OUT_DB.exists()
+
+
+def _edit_aaa(root, day, assignment):
+    con = duckdb.connect(str(root / "1m" / f"{day}.duckdb"))
+    con.execute(f"UPDATE candles SET {assignment} WHERE symbol = 'NSE_EQ|INE000A01011'")
+    con.close()
+
+
+def _adjust_aaa(root, day, ratio):
+    """Re-fetch AAA's day the way Upstox serves it after a split: every price over `ratio`."""
+    _edit_aaa(root, day, ", ".join(f"{c} = {c} / {ratio}" for c in ("open", "high", "low", "close")))
+
+
+AS_TRADED_BASIS = (101.0 - 99.0) / 99.0 * 365 / 22        # AAA on 2026-08-03
+
+
+@pytest.mark.parametrize("ratio", [2.0, 20.0, 1.05])
+def test_split_adjusted_1m_bars_are_priced_on_the_as_traded_basis(cas_stores, monkeypatch, ratio):
+    # TECHM's 1:1 bonus (ex 2026-11-30): the nightly download re-fetched the week before it
+    # already halved, while the futures bhavcopy stays as traded.
+    _adjust_aaa(cas_stores, "2026-08-03", ratio)
+    assert _run(monkeypatch) == 0
+    basis = {(r[0], r[1]): r[2] for r in _rows(B.OUT_DB)}
+    assert basis[(date(2026, 8, 3), "AAA")] == pytest.approx(AS_TRADED_BASIS)
+
+
+def test_incremental_run_over_an_adjusted_day_is_priced_as_traded(cas_stores, monkeypatch):
+    # A night that failed is caught up later, when its bars may already be adjusted.
+    assert _run(monkeypatch) == 0
+    con = duckdb.connect(str(B.OUT_DB))
+    con.execute("DELETE FROM signals WHERE formation_date >= DATE '2026-08-03'")
+    con.close()
+    _adjust_aaa(cas_stores, "2026-08-03", 2.0)
+    assert _run(monkeypatch, "--incremental") == 0
+    basis = {(r[0], r[1]): r[2] for r in _rows(B.OUT_DB)}
+    assert basis[(date(2026, 8, 3), "AAA")] == pytest.approx(AS_TRADED_BASIS)
+
+
+def test_one_high_missing_from_the_1m_store_leaves_the_close_alone(cas_stores, monkeypatch):
+    # 2026-12-08: some names' 1m high or low is off the bhavcopy's by up to 0.8%.
+    _edit_aaa(cas_stores, "2026-08-03", "high = LEAST(high, 99.3)")
+    assert _run(monkeypatch) == 0
+    basis = {(r[0], r[1]): r[2] for r in _rows(B.OUT_DB)}
+    assert basis[(date(2026, 8, 3), "AAA")] == AS_TRADED_BASIS
+
+
+@pytest.mark.parametrize("assignment", [
+    "open = open / 3, high = high / 2",                                      # no single ratio
+    "low = low / 2, close = close / 2",                                      # only part of the day adjusted
+])
+def test_prices_that_fit_no_single_ratio_fail_the_build(cas_stores, monkeypatch, assignment):
+    _edit_aaa(cas_stores, "2026-08-03", assignment)
+    with pytest.raises(RuntimeError, match=r"as-traded.*2026-08-03 AAA"):
+        _run(monkeypatch)
+    assert not B.OUT_DB.exists()
+
+
+def test_a_bhavcopy_row_without_a_day_range_fails_the_build(cas_stores, monkeypatch):
+    con = duckdb.connect(str(B.EQ_DB))
+    con.execute("UPDATE equity_bhavcopy SET open = NULL WHERE symbol = 'AAA' AND trade_date = DATE '2026-08-03'")
+    con.close()
+    with pytest.raises(RuntimeError, match=r"as-traded.*2026-08-03 AAA"):
+        _run(monkeypatch)
 
 
 def test_post_cas_date_without_a_1m_file_fails_the_build(cas_stores, monkeypatch):
