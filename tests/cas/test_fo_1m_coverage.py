@@ -76,6 +76,18 @@ def test_a_split_that_reissues_the_isin_maps_each_session_to_its_own_key(tmp_pat
     con.execute(f"ATTACH '{tmp_path / 'fut2.duckdb'}' AS fut (READ_ONLY)")
     assert fo_equity_keys(con, date(2026, 10, 22), master_db=master)[0] == {"HDFCBANK": "NSE_EQ|INE040A01034"}
     assert fo_equity_keys(con, D, master_db=master)[0] == {"HDFCBANK": "NSE_EQ|INE040A01042"}
+    # A fetch can only ask for the ISIN that trades today, whatever the session.
+    assert fo_equity_keys(con, date(2026, 10, 22), master_db=master, as_of=date.max)[0] == {
+        "HDFCBANK": "NSE_EQ|INE040A01042"}
+
+    # A pre-split session fetched late is stored under the new ISIN only.
+    from scripts.cas.fo_1m_coverage import load_continuous_closes
+    with duckdb.connect(str(tmp_path / "2026-10-22.duckdb")) as c:
+        c.execute("CREATE TABLE candles (symbol VARCHAR, timestamp TIMESTAMP, open DOUBLE, "
+                  "high DOUBLE, low DOUBLE, close DOUBLE, volume BIGINT)")
+        c.execute("INSERT INTO candles VALUES ('NSE_EQ|INE040A01042', '2026-10-22 15:14:00', 9, 9, 9, 9, 5)")
+    load_continuous_closes(con, [date(2026, 10, 22)], tmp_path, master_db=master)
+    assert con.execute("SELECT underlying, close FROM cont_close").fetchall() == [("HDFCBANK", 9.0)]
 
 
 def test_missing_upstox_master_leaves_names_unmapped(tmp_path):

@@ -284,7 +284,25 @@ def test_one_high_missing_from_the_1m_store_leaves_the_close_alone(cas_stores, m
     assert basis[(date(2026, 8, 3), "AAA")] == AS_TRADED_BASIS
 
 
+def test_an_auction_print_outside_the_1m_range_does_not_block_an_adjusted_day(cas_stores, monkeypatch):
+    # From 2026-12-07 the auction runs after the 1m store ends, so the bhavcopy's high or low
+    # can lie beyond any 1m bar. Two agreeing ratios are enough.
+    _edit_aaa(cas_stores, "2026-08-03", "open = open / 2, high = high / 2.06, low = low / 2, close = close / 2")
+    assert _run(monkeypatch) == 0
+    basis = {(r[0], r[1]): r[2] for r in _rows(B.OUT_DB)}
+    assert basis[(date(2026, 8, 3), "AAA")] == pytest.approx(AS_TRADED_BASIS)
+
+
+def test_a_ratio_inside_the_deadband_is_not_treated_as_an_adjustment(cas_stores, monkeypatch):
+    _adjust_aaa(cas_stores, "2026-08-03", 1.0005)
+    assert _run(monkeypatch) == 0
+    basis = {(r[0], r[1]): r[2] for r in _rows(B.OUT_DB)}
+    spot = 99.0 / 1.0005
+    assert basis[(date(2026, 8, 3), "AAA")] == pytest.approx((101.0 - spot) / spot * 365 / 22, rel=1e-9)
+
+
 @pytest.mark.parametrize("assignment", [
+    "open = open / 1.003, high = high / 1.006",                              # two stray prices, no split
     "open = open / 3, high = high / 2",                                      # no single ratio
     "low = low / 2, close = close / 2",                                      # only part of the day adjusted
 ])

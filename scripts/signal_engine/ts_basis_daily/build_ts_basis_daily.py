@@ -49,9 +49,8 @@ Z_CLAMP = 3.0
 
 # Bhavcopy / 1m ratio of a day's open, high and low. Over the 20,912 post-CAS cells to
 # 2026-12-22 the median of the three is within 0.007% of 1 on every unadjusted day, and a
-# single high or low strays by up to 0.8%.
+# single high or low strays by up to 0.8%. A real adjustment moves all three alike.
 CA_RATIO_DEADBAND = 0.001
-CA_RATIO_MAX_SPREAD = 0.01
 
 SIGNAL_COLUMNS = ("formation_date", "underlying", "raw_ann_basis", "raw_z", "z_ts", "fwd_ret_1m", "liquid")
 
@@ -79,7 +78,7 @@ def _restore_as_traded_closes(con) -> None:
             SELECT c.trade_date, c.underlying, c.close, e.low, e.high,
                    e.open / c.day_open AS ro, e.high / c.day_high AS rh, e.low / c.day_low AS rl,
                    CASE WHEN ro + rh + rl IS NOT NULL THEN list_median([ro, rh, rl]) END AS med,
-                   greatest(ro, rh, rl) / least(ro, rh, rl) - 1 AS spread
+                   len(list_filter([ro, rh, rl], lambda r: abs(r / med - 1) <= {CA_RATIO_DEADBAND})) AS agreeing
             FROM cont_close c
             JOIN basis_panel bp ON bp.trade_date = c.trade_date AND bp.underlying = c.underlying
             LEFT JOIN eq.equity_bhavcopy e
@@ -92,7 +91,7 @@ def _restore_as_traded_closes(con) -> None:
     bad = con.execute(f"""
         SELECT trade_date, underlying, ro, rh, rl FROM ca_ratio
         WHERE med IS NULL
-           OR (ratio <> 1.0 AND spread > {CA_RATIO_MAX_SPREAD})
+           OR (ratio <> 1.0 AND agreeing < 2)
            OR close * ratio NOT BETWEEN low * (1 - {CA_RATIO_DEADBAND}) AND high * (1 + {CA_RATIO_DEADBAND})
         ORDER BY 1, 2
     """).fetchall()
