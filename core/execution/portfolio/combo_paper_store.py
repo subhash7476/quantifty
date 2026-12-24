@@ -18,7 +18,8 @@ P&L is recorded twice for the book held from `prev_date` close to
   - futures: close-to-close of the nearest contract expiring strictly after
     `formation_date`, priced at both ends — the tradeable series. It differs
     from the signal's T-3 roll in the last ~3 sessions before expiry, and no
-    roll cost is charged;
+    roll cost is charged. A split or bonus between the two closes divides the
+    contract's price and multiplies its lot, so it is taken out of the return;
   - spot: `signals.fwd_ret_1m` of `prev_date` (adjusted equity close to the
     next formation) — the research scoring, comparable to the backtest.
 Unpriced names contribute 0 and are counted.
@@ -67,28 +68,33 @@ def _leg(caps: Dict[str, float], rets: Dict[str, float]):
 
 
 def book_returns(prev_date: date, fdate: date, longs: Dict[str, float],
-                 shorts: Dict[str, float], fut_db, sig_db) -> dict:
+                 shorts: Dict[str, float], fut_db, sig_db, eq_db) -> dict:
     """Futures and spot P&L of the book held from prev_date to fdate."""
     names = sorted(set(longs) | set(shorts))
     fut_ret: Dict[str, float] = {}
     spot_ret: Dict[str, float] = {}
     if names:
-        con = duckdb.connect(str(fut_db), read_only=True)
-        rows = con.execute("""
-            WITH c AS (
-                SELECT underlying, MIN(expiry_dt) AS exp FROM futures_bhavcopy
-                WHERE inst_type = 'FUTSTK' AND trade_date = ? AND expiry_dt > ?
-                  AND underlying IN (SELECT UNNEST(?::VARCHAR[]))
-                GROUP BY underlying)
-            SELECT c.underlying, b.close / a.close - 1
-            FROM c
-            JOIN futures_bhavcopy a ON a.underlying = c.underlying AND a.expiry_dt = c.exp
-                 AND a.trade_date = ? AND a.inst_type = 'FUTSTK'
-            JOIN futures_bhavcopy b ON b.underlying = c.underlying AND b.expiry_dt = c.exp
-                 AND b.trade_date = ? AND b.inst_type = 'FUTSTK'
-            WHERE a.close > 0 AND b.close IS NOT NULL
-        """, [fdate, fdate, names, prev_date, fdate]).fetchall()
-        con.close()
+        with duckdb.connect() as con:
+            con.execute(f"ATTACH '{fut_db}' AS fut (READ_ONLY)")
+            con.execute(f"ATTACH '{eq_db}' AS eq (READ_ONLY)")
+            rows = con.execute("""
+                WITH ca AS (
+                    SELECT symbol, EXP(SUM(LN(factor))) AS factor FROM eq.adjustment_factors
+                    WHERE ex_date > ? AND ex_date <= ? GROUP BY symbol),
+                c AS (
+                    SELECT underlying, MIN(expiry_dt) AS exp FROM fut.futures_bhavcopy
+                    WHERE inst_type = 'FUTSTK' AND trade_date = ? AND expiry_dt > ?
+                      AND underlying IN (SELECT UNNEST(?::VARCHAR[]))
+                    GROUP BY underlying)
+                SELECT c.underlying, b.close / (a.close * COALESCE(ca.factor, 1)) - 1
+                FROM c
+                JOIN fut.futures_bhavcopy a ON a.underlying = c.underlying AND a.expiry_dt = c.exp
+                     AND a.trade_date = ? AND a.inst_type = 'FUTSTK'
+                JOIN fut.futures_bhavcopy b ON b.underlying = c.underlying AND b.expiry_dt = c.exp
+                     AND b.trade_date = ? AND b.inst_type = 'FUTSTK'
+                LEFT JOIN ca ON ca.symbol = c.underlying
+                WHERE a.close > 0 AND b.close IS NOT NULL
+            """, [prev_date, fdate, fdate, fdate, names, prev_date, fdate]).fetchall()
         fut_ret = {u: float(r) for u, r in rows}
 
         con = duckdb.connect(str(sig_db), read_only=True)

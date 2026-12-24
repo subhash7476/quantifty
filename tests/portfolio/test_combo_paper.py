@@ -121,6 +121,17 @@ def _sig_db(tmp_path, rows):
     return db
 
 
+def _eq_db(tmp_path, factors=()):
+    """factors: (symbol, ex_date, factor, action_type)."""
+    db = tmp_path / "eq.duckdb"
+    con = duckdb.connect(str(db))
+    con.execute("CREATE TABLE adjustment_factors (symbol VARCHAR, ex_date DATE, factor DOUBLE, action_type VARCHAR)")
+    for row in factors:
+        con.execute("INSERT INTO adjustment_factors VALUES (?,?,?,?)", list(row))
+    con.close()
+    return db
+
+
 class TestBookReturns:
     E1, E2 = date(2026, 9, 29), date(2026, 10, 27)
 
@@ -130,7 +141,7 @@ class TestBookReturns:
             (D1, "B", self.E1, 50.0), (D2, "B", self.E1, 49.0),
         ])
         sig = _sig_db(tmp_path, [(D1, "A", 0.01), (D1, "B", -0.03)])
-        r = book_returns(D1, D2, {"A": 5e6}, {"B": 5e6}, fut, sig)
+        r = book_returns(D1, D2, {"A": 5e6}, {"B": 5e6}, fut, sig, _eq_db(tmp_path))
         assert r["fut_long_ret"] == pytest.approx(0.02)
         assert r["fut_short_ret"] == pytest.approx(-0.02)
         assert r["fut_pnl"] == pytest.approx(5e6 * 0.02 + 5e6 * 0.02)
@@ -142,12 +153,12 @@ class TestBookReturns:
             (D1, "A", D2, 100.0), (D2, "A", D2, 110.0),        # expiring: ignored
             (D1, "A", self.E2, 101.0), (D2, "A", self.E2, 102.01),
         ])
-        r = book_returns(D1, D2, {"A": 1e6}, {}, fut, _sig_db(tmp_path, []))
+        r = book_returns(D1, D2, {"A": 1e6}, {}, fut, _sig_db(tmp_path, []), _eq_db(tmp_path))
         assert r["fut_long_ret"] == pytest.approx(0.01)
 
     def test_unpriced_names_are_counted_and_contribute_zero(self, tmp_path):
         fut = _fut_db(tmp_path, [(D1, "A", self.E1, 100.0), (D2, "A", self.E1, 101.0)])
-        r = book_returns(D1, D2, {"A": 1e6, "GONE": 1e6}, {}, fut, _sig_db(tmp_path, []))
+        r = book_returns(D1, D2, {"A": 1e6, "GONE": 1e6}, {}, fut, _sig_db(tmp_path, []), _eq_db(tmp_path))
         assert r["n_unpriced_fut"] == 1
         assert r["n_unpriced_spot"] == 2
         assert r["fut_pnl"] == pytest.approx(1e6 * 0.01)
@@ -223,6 +234,24 @@ class TestReadSnapshot:
         self._rec(store, D3, {"A": 1e6})
         snap = read_snapshot(tmp_path / "p.duckdb", n_days=1)
         assert snap["positions"][0]["entry_date"] == D3
+
+
+def test_a_split_inside_the_hold_is_not_profit_for_a_short(tmp_path):
+    # BOSCHLTD 2026-12-23: 5-for-1 split and 3:1 bonus on one ex-date. The exchange divides
+    # the futures price by 20 and multiplies the lot, so only 55,450 / 20 -> 2,915 is a move.
+    exp = date(2026, 9, 29)
+    fut = _fut_db(tmp_path, [(D1, "BOSCHLTD", exp, 55450.0), (D2, "BOSCHLTD", exp, 2915.0),
+                             (D1, "A", exp, 100.0), (D2, "A", exp, 102.0)])
+    eq = _eq_db(tmp_path, [
+        ("BOSCHLTD", D2, 0.2, "SPLIT"), ("BOSCHLTD", D2, 0.25, "BONUS"),
+        ("A", D1, 0.5, "SPLIT"),        # ex on the entry close: already in both prices
+        ("A", D3, 0.5, "BONUS"),        # ex after the exit close
+    ])
+    r = book_returns(D1, D2, {"A": 1e6}, {"BOSCHLTD": 131_579.0}, fut, _sig_db(tmp_path, []), eq)
+    assert r["fut_short_ret"] == pytest.approx(2915.0 * 20 / 55450.0 - 1)
+    assert r["fut_long_ret"] == pytest.approx(0.02)
+    assert r["fut_pnl"] == pytest.approx(1e6 * 0.02 - 131_579.0 * (2915.0 * 20 / 55450.0 - 1))
+    assert r["n_unpriced_fut"] == 0
 
 
 def test_connect_with_retry_waits_out_another_process_lock(tmp_path):

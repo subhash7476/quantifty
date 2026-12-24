@@ -6,6 +6,10 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-24 — The TS Basis Daily paper book takes splits and bonuses out of its futures P&L
+
+`book_returns` divided raw futures closes, so a split inside a hold read as a price move. The book went into 2026-12-23 short about Rs 1.32 lakh of BOSCHLTD (55,450 → 2,915 across a 20-for-1 change) and would have booked a false gain of about Rs 1.25 lakh. It now divides the exit by the `adjustment_factors` between the two closes. No recorded P&L changes: the 12-23 formation had not been processed. It relies on the corporate-action records being current, which the nightly check now enforces (`docs/reports/ops_data/CORPORATE_ACTION_RECORDS_STALE_2026-12-24.md`).
+
 ## 2026-12-23 — TS Basis Daily prices split-adjusted 1m bars on the as-traded basis
 
 A full rebuild re-reads every post-CAS 1m file, and Upstox serves days fetched after a split or bonus already adjusted, while futures prices stay as traded. A rehearsal on copies moved TECHM's basis for 2026-11-20 → 11-27 from about 0.05 to about 10. The live store was never rebuilt that way.
