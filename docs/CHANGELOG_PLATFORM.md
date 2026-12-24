@@ -11,7 +11,7 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 The split and bonus records ended at ex-date 2026-09-11. The nightly job re-parsed files that had to be placed by hand, and reported OK. 23 factors were missing, and TECHM's 1:1 bonus (2026-11-30) was stored as a −47 % to −50 % forward return in carry monthly, carry weekly, `ts_basis` and TS Basis Daily.
 - **Fetch.** `download_corporate_actions.py --refresh` re-fetches the open file's whole range before each load.
 - **Load.** The rebuild is one transaction, and the newest file answers where files overlap.
-- **Check.** `check_corporate_actions.py` fails the job on a stale archive or an unexplained split-sized F&O open. `refresh_all_strategies.py` then builds nothing.
+- **Check.** `check_corporate_actions.py` fails the job on a stale archive, a listed action that never loaded, or an unexplained split-sized F&O open. `refresh_all_strategies.py` then builds nothing.
 - **Repair.** `repair_forward_returns.py` lists stored returns that miss an action, nightly as a dry run; `--apply` rewrites them after a copy.
 - **Pending (operator):** loading the records and rewriting the four TECHM rows. Rehearsed on store copies; no live store was changed.
 - **Found, not fixed:** raw-price betas in `neutralize.py`, dividends ending 2026-07-31, ICICILIFE missing from the adjusted view, and raw futures returns in the combo paper book.

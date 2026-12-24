@@ -224,7 +224,7 @@ def parse_bonus_clause(purpose):
     return (new, held), None
 
 
-def parse_nse_cf_ca():
+def parse_nse_cf_ca(raw_dir=None):
     """Split and bonus legs from every CF-CA record. Both legs of a combined
     action come from the same PURPOSE string and share its ex-date.
 
@@ -232,7 +232,7 @@ def parse_nse_cf_ca():
     NSE has since moved to another ex-date would otherwise load at both."""
     events, factors, rejects = [], [], []
     newer = []
-    for start, end, fp in archived_ranges(RAW_DIR):
+    for start, end, fp in archived_ranges(raw_dir or RAW_DIR):
         source = f"NSE_CF-CA_{fp.name}"
         text = fp.read_bytes().decode("utf-8-sig")
         for row in csv.DictReader(io.StringIO(text)):

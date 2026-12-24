@@ -22,14 +22,15 @@ therefore passes every later split and bonus through unadjusted: 23 factors for 
 |---|---|
 | `download_corporate_actions.py --refresh` | Runs nightly before the load. Re-fetches the newest file's whole range up to today, because NSE adds and renames rows late. Starts a new file, overlapping by 90 days, once a file spans 300 days. An empty or bad reply fails and leaves the archive as it was. If the new list lacks a row of the old one, the old file is kept in `superseded/`. |
 | `ingest_corporate_actions.py` | Rebuilds in one transaction, so a halt keeps the previous records. Where files overlap, the newest answers, so a moved ex-date is not loaded twice. |
-| `check_corporate_actions.py` (new) | Fails the nightly job if the archive ends before the last session, or if an F&O name opened below 0.7x or above 1.5x its last close with no matching factor. |
+| `check_corporate_actions.py` (new) | Fails the nightly job if the archive ends before the last session, if a split or bonus in the archive never reached `adjustment_factors` (the load halted), or if an F&O name opened below 0.7x or above 1.5x its last close with no matching factor. |
 | `refresh_all_strategies.py` | Builds nothing while such an F&O move is unexplained. The next run after the records load catches up. |
 | `repair_forward_returns.py` (new) | Finds stored returns that miss a corporate action. Dry run by default, and nightly after the refresh. `--apply` copies each store, then rewrites only those rows. |
 
 A failed step gives `download_all_data.py` a non-zero exit, which `run_if_session.py` sends to Telegram.
 
 **Limits of the check**
-- A 1:3 or smaller bonus moves the open too little for the price test. Only an up-to-date archive covers those.
+- The build gate sits in `refresh_all_strategies.py`, which the nightly job, the EOD worker and the dashboard button use. A build script run directly, or through the old `ts_basis_daily_forward_runner.py`, skips it.
+- A 1:3 or smaller bonus moves the open too little for the price test. Only an up-to-date, loaded archive covers those.
 - A demerger has no ratio in NSE's list. It is reported and stays unadjusted.
 - If a move is real but NSE will never list it, add it to `SCOPE_EXCLUSIONS` in `ingest_corporate_actions.py`. Until then the
   refresh stays blocked.
@@ -40,7 +41,9 @@ A failed step gives `download_all_data.py` a non-zero exit, which `run_if_sessio
   unexplained F&O moves.
 - **Load:** 23 factors and 23 events added, none removed or changed. Prices, entity intervals and universe membership are
   identical. The load took 26 s and the check passed afterwards.
-- **Repair:** one row changed in each of the four stores below, and nothing else in them.
+- **BOSCHLTD:** its return from 12-22 to 12-23 reads +19.5 % from the adjusted view, not −94 %. That is the exchange's own close: 3,270,
+  against an average traded price of 3,042 and a futures close of 2,915. The gap probably comes from the closing auction. It is not a missing action.
+- **Repair:** one row changed in each of the four stores below, and nothing else in them. A second dry run found nothing.
 
 Every stored forward return was also recomputed from the refreshed view (about 717,000 rows, back to 2016). The only other
 differences come from the 2026-11-08 Muhurat formation, which moved the neighbouring dates: 214 daily rows of 11-06 and 199 `ts_basis`
@@ -82,6 +85,13 @@ Run after 15:50 and before 22:00. **Copy first, then pull:** once the code is on
 fix, and `F:\Nifty` does not (it was at `91ad871` on 2026-12-24). PR 72 lets the daily build run again. On today's records, without the check added
 here, it would store about −94 % for BOSCHLTD on 2026-12-22.
 
+**Decide about the combo paper book before step 2.** The stalled daily build is what keeps the false BOSCHLTD gain of about Rs 1.25 lakh (§4) out
+of the book. Once the build catches up, the combo runner books 2026-12-23 at its next start. If the build catches up tonight, that is
+Monday 2026-12-28 at 09:10 (12-25 is a holiday). Choose one:
+- Merge a fix for `book_returns` first (recommended).
+- Start the orchestrator with `NIFTY_PROFILE=trading` until the fix is in. This also leaves out the EOD worker.
+- Accept the entry and correct the book afterwards.
+
 1. Copy the equity store and the raw archive (about 880 MB):
 
 ```powershell
@@ -97,25 +107,25 @@ git -C F:\Nifty pull --ff-only
 3. Fetch the list, load it, check it. The check must end with `OK`:
 
 ```powershell
-Set-Location F:\Nifty; python scripts\csmp\download_corporate_actions.py --refresh
+python F:\Nifty\scripts\csmp\download_corporate_actions.py --refresh
 ```
 
 ```powershell
-python scripts\csmp\ingest_corporate_actions.py
+python F:\Nifty\scripts\csmp\ingest_corporate_actions.py
 ```
 
 ```powershell
-python scripts\csmp\check_corporate_actions.py
+python F:\Nifty\scripts\csmp\check_corporate_actions.py
 ```
 
 4. List the wrong returns. Expect the four TECHM rows of §4. Then rewrite them (each store is copied to `data\_baselines\fwd_ret_ca_*` first):
 
 ```powershell
-python scripts\signal_engine\repair_forward_returns.py --since 2026-09-12
+python F:\Nifty\scripts\signal_engine\repair_forward_returns.py --since 2026-09-12
 ```
 
 ```powershell
-python scripts\signal_engine\repair_forward_returns.py --since 2026-09-12 --apply
+python F:\Nifty\scripts\signal_engine\repair_forward_returns.py --since 2026-09-12 --apply
 ```
 
 **To undo:** copy the baseline files back.

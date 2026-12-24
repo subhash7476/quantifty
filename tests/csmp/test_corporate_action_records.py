@@ -258,3 +258,16 @@ def test_a_halted_ingest_leaves_the_records_as_they_were(stores, raw, monkeypatc
     rows = con.execute("SELECT symbol FROM adjustment_factors").fetchall()
     con.close()
     assert rows == [("TECHM",)]
+
+
+@pytest.mark.parametrize("late", [("POLICYBZR", "Bonus 1:4", "23-Dec-2026"), ("TECHM", "Bonus 1:4", "30-Nov-2026")],
+                         ids=["new action", "changed ratio"])
+def test_a_fetched_list_that_never_loaded_fails_though_no_price_shows_it(stores, raw, late):
+    """The fetch works and the load halts: the archive is current, the tables are not."""
+    f = _file(raw, "11-07-2026", "23-12-2026", DEMERGER, BONUS, SPLIT, BONUS_3_1)
+    ing.main()
+    assert chk.report(_check(stores, raw)) == 0
+    f.write_bytes(_list(DEMERGER, *(r for r in (BONUS, SPLIT, BONUS_3_1) if r[0] != late[0]), late))
+    r = _check(stores, raw)
+    assert not r.is_stale and r.blocking == [] and [n[0] for n in r.not_loaded] == [late[0]]
+    assert chk.report(r) == 1

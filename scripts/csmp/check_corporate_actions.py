@@ -4,11 +4,12 @@
 stopped at 2026-09-12 the ingest kept reporting OK, the view passed later splits and
 bonuses through unadjusted, and the strategy builds stored the false returns.
 
-Two independent tests fail the check:
-  stale     the CF-CA archive ends before the last session in the store
-  blocking  an F&O name opened at under 0.7x or over 1.5x its last close and no factor
-            explains it. The open, not the close: a stock can lose a third of its value
-            during a session (POLICYBZR, 2026-09-24), but does not open there.
+Three tests fail the check:
+  stale       the CF-CA archive ends before the last session in the store
+  not loaded  a split or bonus in the archive is not in `adjustment_factors` (the load halted)
+  blocking    an F&O name opened at under 0.7x or over 1.5x its last close and no factor
+              explains it. The open, not the close: a stock can lose a third of its value
+              during a session (POLICYBZR, 2026-09-24), but does not open there.
 
 Reported without failing: demergers and the like, for which the feed gives no ratio; moves listed
 in the ingest's SCOPE_EXCLUSIONS (add one there to acknowledge it); moves of names outside F&O
@@ -16,7 +17,7 @@ in the ingest's SCOPE_EXCLUSIONS (add one there to acknowledge it); moves of nam
 because `symbol_entity_intervals` predates them.
 
 A bonus of 1:3 or smaller moves the open too little for the price test. Only an up-to-date
-archive covers those.
+and loaded archive covers those.
 
 Usage:
     python scripts/csmp/check_corporate_actions.py [--since YYYY-MM-DD]
@@ -39,7 +40,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.csmp.download_corporate_actions import archived_ranges  # noqa: E402
 from scripts.csmp.ingest_corporate_actions import (  # noqa: E402
-    EVIDENCE_MAX_GAP_DAYS, EVIDENCE_TOLERANCE, build_rename_backmap, resolve_symbol_at_ex_date)
+    EVIDENCE_MAX_GAP_DAYS, EVIDENCE_TOLERANCE, build_rename_backmap, parse_nse_cf_ca, resolve_symbol_at_ex_date)
 
 EQ_DB = ROOT / "data" / "market_data" / "equity_bhavcopy.duckdb"
 FUT_DB = ROOT / "data" / "market_data" / "futures_bhavcopy.duckdb"
@@ -64,6 +65,7 @@ class Gap(NamedTuple):
 class Result(NamedTuple):
     covered_to: date
     last_session: date
+    not_loaded: list[tuple[str, date, str]]
     blocking: list[Gap]
     no_factor: list[Gap]
     other: list[Gap]
@@ -119,6 +121,18 @@ def _listed_without_ratio(con, raw_dir: Path, since: date) -> set[tuple[str, dat
     return out
 
 
+def _listed_not_loaded(con, raw_dir: Path, since: date) -> list[tuple[str, date, str]]:
+    """Splits and bonuses the archive lists that the table lacks, or holds at another ratio."""
+    back, traded, listed = build_rename_backmap(con), {}, {}
+    for f in parse_nse_cf_ca(raw_dir)[1]:
+        if f["ex_date"] >= since:
+            symbol = resolve_symbol_at_ex_date(con, f["symbol"], f["ex_date"], back, traded)
+            listed.setdefault((symbol, f["ex_date"], f["action_type"]), f["factor"])   # first wins, as in the load
+    loaded = {(s, d, t): x for s, d, t, x in con.execute(
+        "SELECT symbol, ex_date, action_type, factor FROM adjustment_factors WHERE ex_date >= ?", [since]).fetchall()}
+    return sorted(k for k, x in listed.items() if abs(loaded.get(k, 0.0) - x) > 1e-9)
+
+
 def check(eq_db: Path, fut_db: Path, raw_dir: Path, since: date) -> Result:
     ranges = archived_ranges(raw_dir)
     if not ranges:
@@ -138,6 +152,7 @@ def check(eq_db: Path, fut_db: Path, raw_dir: Path, since: date) -> Result:
               AND NOT EXISTS (SELECT 1 FROM symbol_entity_intervals i WHERE i.symbol = f.underlying
                               AND f.trade_date >= i.valid_from AND f.trade_date < i.valid_to)
             ORDER BY 1""", [since]).fetchall()]
+        not_loaded = _listed_not_loaded(con, raw_dir, since)
         gaps = _unexplained_gaps(con, since)
         listed = _listed_without_ratio(con, raw_dir, since) if gaps else set()
         listed |= set(con.execute("SELECT symbol, move_date FROM ca_scope_exclusions").fetchall())
@@ -146,7 +161,7 @@ def check(eq_db: Path, fut_db: Path, raw_dir: Path, since: date) -> Result:
 
     no_factor = [g for g in gaps if any(s == g.symbol and g.prev_date < d <= g.trade_date for s, d in listed)]
     rest = [g for g in gaps if g not in no_factor]
-    return Result(max(to for _, to, _ in ranges), last_session,
+    return Result(max(to for _, to, _ in ranges), last_session, not_loaded,
                   [g for g in rest if g.symbol in fo_names], no_factor,
                   [g for g in rest if g.symbol not in fo_names], not_in_view)
 
@@ -154,6 +169,9 @@ def check(eq_db: Path, fut_db: Path, raw_dir: Path, since: date) -> Result:
 def report(r: Result) -> int:
     print(f"CF-CA archive covers to {r.covered_to}; last session in the store {r.last_session}"
           + (" — STALE" if r.is_stale else ""))
+    print(f"Listed splits and bonuses not in adjustment_factors: {len(r.not_loaded)}")
+    for symbol, ex_date, action in r.not_loaded:
+        print(f"    {symbol:<12} {ex_date}  {action}")
     for title, gaps in (("BLOCKING: F&O names repriced with no matching factor", r.blocking),
                         ("Listed without a ratio or acknowledged, left unadjusted", r.no_factor),
                         ("Other names repriced with no matching factor", r.other)):
@@ -163,7 +181,7 @@ def report(r: Result) -> int:
                   f"({g.prev_close:,.2f})")
     print(f"F&O names missing from the adjusted view (rebuild with build_universe.py): "
           f"{', '.join(r.not_in_view) or 'none'}")
-    failed = r.is_stale or bool(r.blocking)
+    failed = r.is_stale or bool(r.not_loaded) or bool(r.blocking)
     print("FAILED: the corporate-action records are behind the price store" if failed else "OK")
     return 1 if failed else 0
 
