@@ -8,7 +8,8 @@ Computes time-series basis z-scores per (formation_date, underlying) at
 From CAS (2026-08-03) spot is the continuous-session close (last traded 1m bar
 before 15:15), not the bhavcopy close, which is the closing-auction print struck
 after continuous trading stopped while futures traded on. A post-CAS name with no
-such bar fails the build.
+such bar fails the build. A bar Upstox served split- or bonus-adjusted is put back on
+the as-traded basis the futures are on, using the day's own open, high and low.
 
 Usage:
   Full rebuild:  python build_ts_basis_daily.py
@@ -46,6 +47,11 @@ ADV_THRESHOLD_LAKH = 500
 ADV_SESSIONS = 30
 Z_CLAMP = 3.0
 
+# Bhavcopy / 1m ratio of a day's open, high and low. Over the 20,912 post-CAS cells to
+# 2026-12-22 the median of the three is within 0.007% of 1 on every unadjusted day, and a
+# single high or low strays by up to 0.8%. A real adjustment moves all three alike.
+CA_RATIO_DEADBAND = 0.001
+
 SIGNAL_COLUMNS = ("formation_date", "underlying", "raw_ann_basis", "raw_z", "z_ts", "fwd_ret_1m", "liquid")
 
 
@@ -60,6 +66,48 @@ def _existing_dates(path: Path) -> set:
         return {r[0] for r in con.execute("SELECT DISTINCT formation_date FROM signals").fetchall()}
     finally:
         con.close()
+
+
+def _restore_as_traded_closes(con) -> None:
+    """Undo Upstox's split/bonus adjustment in cont_close. The ratio comes from the prices,
+    not from adjustment_factors, which lags the market (TECHM's 2026-11-30 bonus is absent)."""
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE ca_ratio AS
+        SELECT *, CASE WHEN abs(med - 1) <= {CA_RATIO_DEADBAND} THEN 1.0 ELSE med END AS ratio
+        FROM (
+            SELECT c.trade_date, c.underlying, c.close, e.low, e.high,
+                   e.open / c.day_open AS ro, e.high / c.day_high AS rh, e.low / c.day_low AS rl,
+                   CASE WHEN ro + rh + rl IS NOT NULL THEN list_median([ro, rh, rl]) END AS med,
+                   len(list_filter([ro, rh, rl], lambda r: abs(r / med - 1) <= {CA_RATIO_DEADBAND})) AS agreeing
+            FROM cont_close c
+            JOIN basis_panel bp ON bp.trade_date = c.trade_date AND bp.underlying = c.underlying
+            LEFT JOIN eq.equity_bhavcopy e
+                ON e.symbol = c.underlying AND e.trade_date = c.trade_date AND e.series = 'EQ'
+            WHERE c.close IS NOT NULL AND bp.spot_close IS NOT NULL AND bp.annualized_basis IS NOT NULL
+        )
+    """)
+    # An as-traded close lies inside the day's official range; one that does not came from
+    # a day whose bars are only partly adjusted.
+    bad = con.execute(f"""
+        SELECT trade_date, underlying, ro, rh, rl FROM ca_ratio
+        WHERE med IS NULL
+           OR (ratio <> 1.0 AND agreeing < 2)
+           OR close * ratio NOT BETWEEN low * (1 - {CA_RATIO_DEADBAND}) AND high * (1 + {CA_RATIO_DEADBAND})
+        ORDER BY 1, 2
+    """).fetchall()
+    if bad:
+        detail = "; ".join(f"{d} {u} (open {ro}, high {rh}, low {rl})" for d, u, ro, rh, rl in bad)
+        raise RuntimeError(f"{len(bad)} post-CAS 1m closes cannot be put on the as-traded basis: "
+                           f"bhavcopy/1m ratios do not agree. {detail}")
+    con.execute("""
+        UPDATE cont_close c SET close = c.close * r.ratio FROM ca_ratio r
+        WHERE r.trade_date = c.trade_date AND r.underlying = c.underlying AND r.ratio <> 1.0
+    """)
+    for u, n, lo, hi, ratio in con.execute("""
+        SELECT underlying, COUNT(*), MIN(trade_date), MAX(trade_date), MEDIAN(ratio)
+        FROM ca_ratio WHERE ratio <> 1.0 GROUP BY 1 ORDER BY 1
+    """).fetchall():
+        print(f"  {u}: {n} adjusted 1m closes {lo} -> {hi} restored to as-traded (x{ratio:.4g})")
 
 
 def _use_continuous_spot(con, dates: list) -> None:
@@ -79,6 +127,7 @@ def _use_continuous_spot(con, dates: list) -> None:
         raise RuntimeError(
             f"{sum(len(names) for _, names in missing)} post-CAS cells have no continuous-session "
             f"1m close in {CANDLES_1M_DIR} — backfill with scripts/cas/backfill_fo_1m.py --apply. {detail}")
+    _restore_as_traded_closes(con)
     priced = con.execute("""
         UPDATE basis_panel bp SET spot_close = c.close,
                raw_basis_ratio = (bp.fut_close - c.close) / c.close,

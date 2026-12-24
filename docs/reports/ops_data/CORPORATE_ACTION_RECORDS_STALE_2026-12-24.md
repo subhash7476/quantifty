@@ -78,8 +78,9 @@ it opened at 0.90x.
 Run after 15:50 and before 22:00. **Copy first, then pull:** once the code is on `F:\Nifty`, the next scheduled download (22:00, or the
 09:15 catch-up) loads the records by itself. It never rewrites stored returns.
 
-This change must reach `F:\Nifty` before, or together with, `fix/ts-basis-daily-ca-basis`. That branch lets the daily build run again,
-and on today's records it would store about −94 % for BOSCHLTD on 2026-12-22.
+**Do not pull `main` into `F:\Nifty` until this change is merged.** `main` already has PR 72, the TS Basis Daily price-basis
+fix, and `F:\Nifty` does not (it was at `91ad871` on 2026-12-24). PR 72 lets the daily build run again. On today's records, without the check added
+here, it would store about −94 % for BOSCHLTD on 2026-12-22.
 
 1. Copy the equity store and the raw archive (about 880 MB):
 
@@ -121,3 +122,6 @@ python scripts\signal_engine\repair_forward_returns.py --since 2026-09-12 --appl
 
 If the 22:00 job later fails at `fwd-returns-check`, an action reached NSE's list after its return was stored: repeat step 4.
 If it fails at `corp-actions-check`, read the names it prints. NSE was unreachable, or the action is not on its list.
+
+The full TS Basis Daily rebuild still pending from `MUHURAT_2026_CAS_CLOSE_2026-12-18.md` §B recomputes every daily return from the
+view. Run it after step 3, never before. It would also correct the daily TECHM row; the other three stores still need step 4.

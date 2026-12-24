@@ -18,6 +18,15 @@ The split and bonus records ended at ex-date 2026-09-11. The nightly job re-pars
 
 *Ref:* `docs/reports/ops_data/CORPORATE_ACTION_RECORDS_STALE_2026-12-24.md`
 
+## 2026-12-23 — TS Basis Daily prices split-adjusted 1m bars on the as-traded basis
+
+A full rebuild re-reads every post-CAS 1m file, and Upstox serves days fetched after a split or bonus already adjusted, while futures prices stay as traded. A rehearsal on copies moved TECHM's basis for 2026-11-20 → 11-27 from about 0.05 to about 10. The live store was never rebuilt that way.
+- **Price basis.** `build_ts_basis_daily.py` recovers the ratio from the day's bhavcopy/1m open, high and low. It stops when no two of them agree, or when the restored close falls outside the day's official range.
+- **Reissued ISIN.** `fo_equity_keys` uses the ISIN in force on each session's date. BOSCHLTD's changed on its ex-date, 2026-12-23, and `instrument_master` still held the old one, so the nightly fetch would have asked for a retired key.
+- **Not fixed.** `fwd_ret_1m` comes from `equity_bhavcopy_adjusted`, whose corporate-action records end at 2026-09-11. TECHM's 2026-11-27 forward return is stored as about -48 %.
+
+Source: `docs/reports/ops_data/MUHURAT_2026_CAS_CLOSE_2026-12-18.md` section B.
+
 ## 2026-12-23 — Options-wall quote timeouts no longer alert one by one
 
 The poller rewrapped a quote network error as `RuntimeError`, so `health.classify` called it structural and sent a Telegram message on the first 5-second timeout (176 failed quote calls on 2026-12-22). `fetch_quotes_batch` now marks a network error `transient`, and the poller alerts on it after 10 in a row, as for other network errors. HTTP errors, a missing token and bad JSON still alert at once. The 5-second timeout is unchanged, so the snapshots without bid/ask remain.

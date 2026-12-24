@@ -10,9 +10,10 @@ Two independent tests fail the check:
             explains it. The open, not the close: a stock can lose a third of its value
             during a session (POLICYBZR, 2026-09-24), but does not open there.
 
-Reported without failing: demergers and the like, for which the feed gives no ratio, and moves
-listed in the ingest's SCOPE_EXCLUSIONS (add one there to acknowledge it); moves of names outside F&O (mostly ETF unit splits, which this feed does not carry); and F&O names
-the adjusted view drops because `symbol_entity_intervals` predates them.
+Reported without failing: demergers and the like, for which the feed gives no ratio; moves listed
+in the ingest's SCOPE_EXCLUSIONS (add one there to acknowledge it); moves of names outside F&O
+(mostly ETF unit splits, which this feed does not carry); and F&O names the adjusted view drops
+because `symbol_entity_intervals` predates them.
 
 A bonus of 1:3 or smaller moves the open too little for the price test. Only an up-to-date
 archive covers those.
