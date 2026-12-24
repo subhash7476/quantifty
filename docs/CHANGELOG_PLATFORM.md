@@ -6,6 +6,10 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-24 — The TS Basis Daily paper book takes splits and bonuses out of its futures P&L
+
+`book_returns` divided raw futures closes, so a split inside a hold read as a price move. The book went into 2026-12-23 short about Rs 1.32 lakh of BOSCHLTD (55,450 → 2,915 across a 20-for-1 change) and would have booked a false gain of about Rs 1.25 lakh. It now divides the exit by the `adjustment_factors` between the two closes. No recorded P&L changes: the 12-23 formation had not been processed. It relies on the corporate-action records being current, which the nightly check now enforces (`docs/reports/ops_data/CORPORATE_ACTION_RECORDS_STALE_2026-12-24.md`).
+
 ## 2026-12-24 — Corporate actions are fetched nightly; stale records now fail the job
 
 The split and bonus records ended at ex-date 2026-09-11. The nightly job re-parsed files that had to be placed by hand, and reported OK. 23 factors were missing, and TECHM's 1:1 bonus (2026-11-30) was stored as a −47 % to −50 % forward return in carry monthly, carry weekly, `ts_basis` and TS Basis Daily.

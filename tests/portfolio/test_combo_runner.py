@@ -75,8 +75,12 @@ def test_cycle_catches_up_then_idles(tmp_path):
     store = ComboPaperStore(tmp_path / "combo.duckdb")
     store.record(date(2026, 9, 21), longs={}, shorts={}, trades=[],
                  costs={"traded_value": 0.0, "fees": 0.0, "slippage": 0.0}, pnl={})
+    eq = tmp_path / "eq.duckdb"
+    con = duckdb.connect(str(eq))
+    con.execute("CREATE TABLE adjustment_factors (symbol VARCHAR, ex_date DATE, factor DOUBLE)")
+    con.close()
     runner = ComboRunner(store, facts_db=facts, fut_db=fut, sig_db=sig,
-                         bhavcopy_db=None, settle_s=0)
+                         bhavcopy_db=None, eq_db=eq, settle_s=0)
 
     assert runner.cycle() == 2
     st = store.last_state()

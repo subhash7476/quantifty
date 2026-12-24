@@ -63,6 +63,7 @@ _logger = logging.getLogger("ts_basis_daily_combo_forward")
 TS_FACTS_DB = ROOT / "data" / "signal_engine" / "ts_basis_daily" / "ts_facts.duckdb"
 TS_SIG_DB = ROOT / "data" / "signal_engine" / "ts_basis_daily" / "ts_signals.duckdb"
 FUT_DB = ROOT / "data" / "market_data" / "futures_bhavcopy.duckdb"
+EQ_DB = ROOT / "data" / "market_data" / "equity_bhavcopy.duckdb"
 COMBO_DIR = ROOT / "data" / "paper" / "ts_daily_combo"
 COMBO_DB = COMBO_DIR / "combo_paper.duckdb"
 STATUS_PATH = COMBO_DIR / "status.json"
@@ -114,11 +115,13 @@ class ComboRunner:
     """One store-backed forward book. `cycle()` processes every ready formation."""
 
     def __init__(self, store: ComboPaperStore, facts_db=TS_FACTS_DB, fut_db=FUT_DB,
-                 sig_db=TS_SIG_DB, bhavcopy_db=FUT_DB, settle_s: float = FACTS_SETTLE_S):
+                 sig_db=TS_SIG_DB, bhavcopy_db=FUT_DB, eq_db=EQ_DB,
+                 settle_s: float = FACTS_SETTLE_S):
         self.store = store
         self.facts_db = Path(facts_db)
         self.fut_db = fut_db
         self.sig_db = sig_db
+        self.eq_db = eq_db
         self.settle_s = settle_s
         self.last_reason = "starting"
         self._prev = {}
@@ -175,7 +178,7 @@ class ComboRunner:
         pnl = {"prev_date": self._prev["date"]}
         if self._prev["date"] is not None:
             pnl = book_returns(self._prev["date"], fdate, self._prev["longs"],
-                               self._prev["shorts"], self.fut_db, self.sig_db)
+                               self._prev["shorts"], self.fut_db, self.sig_db, self.eq_db)
         costs = metrics.fees_total + metrics.slippage_total
         pnl["net_pnl_fut"] = (pnl.get("fut_pnl") or 0.0) - costs
         trades = [{"underlying": d.underlying, "action": d.action,
