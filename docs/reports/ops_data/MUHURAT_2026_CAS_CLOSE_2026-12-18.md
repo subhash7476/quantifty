@@ -247,6 +247,12 @@ MOTHERSON's.
 
 ### B. Rebuild TS Basis Daily
 
+> **Do not run this from a checkout without the split fix (2026-12-23).** A full rebuild re-reads every post-CAS 1m
+> file, and Upstox serves days fetched after a split or bonus already adjusted. Rehearsed on copies on 2026-12-23, the
+> rebuild moved TECHM's basis for 11-20, 11-23, 11-25, 11-26 and 11-27 from about 0.05 to about 10 (1:1 bonus, ex
+> 11-30), and its z on 11-20 from 0.12 to 102. The build now recovers the ratio from the day's own open, high and low.
+> BOSCHLTD (ex 12-23) also changed ISIN, so its sessions are now looked up under the ISIN in force on each date.
+
 ```bash
 cp -p data/signal_engine/ts_basis_daily/ts_facts.duckdb \
   data/_baselines/ts_basis_daily_facts_pre_muhurat_$(date +%F).duckdb
@@ -268,7 +274,7 @@ python scripts/refresh_all_strategies.py --force --skip-carry --skip-ts-basis
 recomputes 11-08's. The mispriced value therefore stays inside the 252-row lookback of every new formation for about a
 year, not only in the 27 formations measured here.
 
-**What has not been rehearsed.** The expected changes below come from a sequential recompute of z from the stored
+**What had not been rehearsed on 12-18** (it was on 12-23, see the note above). The expected changes below come from a sequential recompute of z from the stored
 inputs, not from a run of the build. That recompute agrees with the stored z, within 1e-9, on 493,496 of the 494,791
 stored cells across the whole history. The other 1,295 are the cells on the six formations described above.
 - A full build re-checks every post-CAS date, which `--incremental` never revisits. It stops on a name that has no
@@ -297,7 +303,8 @@ for row in con.execute("""
 PY
 ```
 
-- **Basis:** expect it to move on 2026-11-08 only, for 170 names.
+- **Basis:** expect it to move on 2026-11-08, for 170 names. Names whose bars were re-fetched after a split or bonus
+  (TECHM 11-20 → 11-27, BOSCHLTD from about 12-16) may also move by price rounding only.
 - **z:** on the copies, stored against a sequential recompute with the corrected basis:
 
   | Formations | Cells that move | Largest move |

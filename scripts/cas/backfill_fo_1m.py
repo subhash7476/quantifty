@@ -71,7 +71,7 @@ def coverage(sessions: list[date]) -> tuple[dict[date, set[str]], dict[date, lis
             present.setdefault(d, {})[u] = close
         absent, no_close, unmapped = {}, {}, set()
         for d in sessions:
-            keys, missing_isin = fo_equity_keys(con, d)
+            keys, missing_isin = fo_equity_keys(con, d, as_of=date.max)
             unmapped.update(missing_isin)
             day = present.get(d, {})
             gone = {k for u, k in keys.items() if u not in day}
