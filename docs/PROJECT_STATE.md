@@ -38,6 +38,8 @@
 
 ## Completed
 
+- **Corporate-action records (2026-12-24).** They had ended at ex-date 2026-09-11 because nothing fetched NSE's list. The nightly job now fetches, loads and checks it, and the strategy refresh stops on an unexplained split-sized F&O move. **Pending (operator):** load the 23 missing factors and rewrite four TECHM forward returns, before or together with `fix/ts-basis-daily-ca-basis`. Steps: `docs/reports/ops_data/CORPORATE_ACTION_RECORDS_STALE_2026-12-24.md` §5.
+
 - **STRADDLE-M10 adjusted contracts and lost entry lists (2026-12-19).** The scorer puts a split or bonus inside a hold on the entry's share basis. BOSCHLTD becomes 20-for-1 on 2026-12-23, inside cycle 3, and would otherwise have scored as about 95 % profit. The capture keeps NSE's corporate-action reply as sent and alerts the operator at once when that list or the ban file is lost. Cycle 3's own list was stored as 0 bytes and cannot be verified, so that cycle carries no corporate-action exclusion. *(CHANGELOG_PLATFORM 2026-12-19; `docs/reports/strategies/STOCK_STRADDLE_M10_CHANGE_LOG.md` E3/M3/E4)*
 
 - **STRADDLE-M10 session count (2026-12-18).** T-10 and T-1 now count regular sessions only, as D10 of the frozen pre-registration says. The 11-18 calendar change had moved the code's November entry from 2026-11-06 to the Sunday 2026-11-08 Muhurat. The capture had already run on 11-06, so the cycle stands. Cycles 1 (expiry 10-27) and 2 (11-23) are captured but not scored. Cycle 3 (12-29) has its entry capture from 12-14; its exit capture is due on 2026-12-28. *(CHANGELOG_PLATFORM 2026-12-18; `docs/reports/strategies/STOCK_STRADDLE_M10_CHANGE_LOG.md` M2/E2)*

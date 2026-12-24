@@ -508,6 +508,9 @@ def ingest_special_dividends(con):
                 "(symbol VARCHAR, ex_date DATE, amt DOUBLE)")
     if valid:
         con.executemany("INSERT INTO _special_div VALUES (?, ?, ?)", valid)
+    # Uncommitted rows are invisible to the planner's estimate. It takes 10k dividends for a
+    # handful and swaps the merge for a nested loop over the price table, which never finishes.
+    con.execute("SET asof_loop_join_threshold = 0")
     priced = con.execute("""
         WITH eq AS (
             SELECT e.symbol, e.trade_date, e.close

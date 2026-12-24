@@ -6,6 +6,18 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-24 — Corporate actions are fetched nightly; stale records now fail the job
+
+The split and bonus records ended at ex-date 2026-09-11. The nightly job re-parsed files that had to be placed by hand, and reported OK. 23 factors were missing, and TECHM's 1:1 bonus (2026-11-30) was stored as a −47 % to −50 % forward return in carry monthly, carry weekly, `ts_basis` and TS Basis Daily.
+- **Fetch.** `download_corporate_actions.py --refresh` re-fetches the open file's whole range before each load.
+- **Load.** The rebuild is one transaction, and the newest file answers where files overlap.
+- **Check.** `check_corporate_actions.py` fails the job on a stale archive or an unexplained split-sized F&O open. `refresh_all_strategies.py` then builds nothing.
+- **Repair.** `repair_forward_returns.py` lists stored returns that miss an action, nightly as a dry run; `--apply` rewrites them after a copy.
+- **Pending (operator):** loading the records and rewriting the four TECHM rows. Rehearsed on store copies; no live store was changed.
+- **Found, not fixed:** raw-price betas in `neutralize.py`, dividends ending 2026-07-31, ICICILIFE missing from the adjusted view, and raw futures returns in the combo paper book.
+
+*Ref:* `docs/reports/ops_data/CORPORATE_ACTION_RECORDS_STALE_2026-12-24.md`
+
 ## 2026-12-23 — Options-wall quote timeouts no longer alert one by one
 
 The poller rewrapped a quote network error as `RuntimeError`, so `health.classify` called it structural and sent a Telegram message on the first 5-second timeout (176 failed quote calls on 2026-12-22). `fetch_quotes_batch` now marks a network error `transient`, and the poller alerts on it after 10 in a row, as for other network errors. HTTP errors, a missing token and bad JSON still alert at once. The 5-second timeout is unchanged, so the snapshots without bid/ask remain.
