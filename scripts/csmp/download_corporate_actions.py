@@ -3,7 +3,12 @@
 The CA ingest (`ingest_corporate_actions.py`) reads pre-downloaded CF-CA CSVs from
 `data/market_data/corporate_actions_raw/` but nothing in the repo fetched them — the
 archive went stale at 2026-07-10 and 11 unregistered corporate actions reached the
-four-arm contract suite as Arm A HALTs before anyone noticed.
+four-arm contract suite as Arm A HALTs before anyone noticed. It went stale again at
+2026-09-12, because this script had to be run by hand; `download_all_data.py` now runs
+it with --refresh before every CA ingest.
+
+NSE adds rows late, so --refresh asks again for the newest file's whole range rather than
+only the days after it.
 
 Files are written with the archive's existing convention and non-overlapping ranges:
 
@@ -12,12 +17,14 @@ Files are written with the archive's existing convention and non-overlapping ran
 Usage:
     python scripts/csmp/download_corporate_actions.py --from 11-07-2026 --to 12-09-2026
     python scripts/csmp/download_corporate_actions.py            # gap-fill to today
+    python scripts/csmp/download_corporate_actions.py --refresh  # nightly: newest file, re-fetched to today
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import io
+import shutil
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -31,6 +38,8 @@ RAW_DIR = ROOT / "data" / "market_data" / "corporate_actions_raw"
 API = "https://www.nseindia.com/api/corporates-corporateActions"
 FMT = "%d-%m-%Y"
 MAX_SPAN_DAYS = 365
+OPEN_FILE_DAYS = 300   # --refresh starts a new file past this span, before NSE's limit
+LATE_ROW_DAYS = 90     # how far a new file reaches back into the last one, for rows NSE adds late
 COLUMNS = {"SYMBOL", "PURPOSE", "EX-DATE"}
 
 
@@ -50,17 +59,28 @@ def _session():
     return s
 
 
-def _latest_archived_end() -> date:
-    """Latest to_date already covered by a CF-CA file in the archive."""
-    ends = []
-    for p in RAW_DIR.glob("CF-CA-equities-*-to-*.csv"):
+def archived_ranges(raw_dir: Path) -> list[tuple[date, date, Path]]:
+    """(from, to, path) of every CF-CA file, the one that ends last first."""
+    ranges = []
+    for p in raw_dir.glob("CF-CA-equities-*-to-*.csv"):
         try:
-            ends.append(datetime.strptime(p.stem.split("-to-")[1], FMT).date())
+            frm, to = p.stem.removeprefix("CF-CA-equities-").split("-to-")
+            ranges.append((datetime.strptime(frm, FMT).date(), datetime.strptime(to, FMT).date(), p))
         except ValueError:
             continue
-    if not ends:
+    return sorted(ranges, key=lambda r: (r[1], r[0]), reverse=True)
+
+
+def _newest_file() -> tuple[date, date, Path]:
+    ranges = archived_ranges(RAW_DIR)
+    if not ranges:
         sys.exit("No existing CF-CA file to continue from — pass --from explicitly.")
-    return max(ends)
+    return ranges[0]
+
+
+def _latest_archived_end() -> date:
+    """Latest to_date already covered by a CF-CA file in the archive."""
+    return _newest_file()[1]
 
 
 def list_rows(body: bytes) -> list[list[str]]:
@@ -97,12 +117,51 @@ def fetch(frm: date, to: date) -> bytes:
     return body
 
 
+def refresh(today: date) -> None:
+    """Re-fetch the newest file's range up to `today` and put the new list in its place."""
+    frm, end, old = _newest_file()
+    if (today - frm).days > OPEN_FILE_DAYS:
+        frm, old = min(end + timedelta(days=1), today - timedelta(days=LATE_ROW_DAYS)), None
+
+    body = fetch(frm, today)
+    rows = list_rows(body)
+    if not rows:    # an empty file would still count as covered
+        raise RuntimeError(f"NSE lists no corporate action for {frm} -> {today} — archive left as it was.")
+
+    gone = []
+    if old is not None:
+        now = {tuple(r) for r in rows}
+        gone = [r for r in list_rows(old.read_bytes()) if tuple(r) not in now]
+    if gone:
+        aside = RAW_DIR / "superseded"
+        aside.mkdir(exist_ok=True)
+        shutil.copy2(old, aside / old.name)
+        print(f"{len(gone)} rows of {old.name} changed or are no longer listed (old file kept in {aside.name}/):")
+        for r in gone:
+            print(f"    {' | '.join(r)}")
+
+    out = RAW_DIR / f"CF-CA-equities-{frm.strftime(FMT)}-to-{today.strftime(FMT)}.csv"
+    part = out.with_suffix(".part")
+    part.write_bytes(body)
+    part.replace(out)
+    if old is not None and old != out:
+        old.unlink()
+    print(f"Wrote {out.name}: {len(body):,} bytes, {len(rows)} rows ({frm} -> {today})")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="frm",
                     help="DD-MM-YYYY (default: day after the archive's latest end)")
     ap.add_argument("--to", dest="to", help="DD-MM-YYYY (default: today)")
+    ap.add_argument("--refresh", action="store_true",
+                    help="re-fetch the newest file's whole range to today and replace it")
     a = ap.parse_args()
+    if a.refresh:
+        if a.frm or a.to:
+            ap.error("--refresh takes its range from the archive")
+        refresh(date.today())
+        return
 
     frm = datetime.strptime(a.frm, FMT).date() if a.frm else _latest_archived_end() + timedelta(days=1)
     to = datetime.strptime(a.to, FMT).date() if a.to else date.today()

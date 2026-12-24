@@ -22,13 +22,13 @@ Pipeline:
   2. Futures bhavcopy    → data/market_data/futures_bhavcopy.duckdb
   3. Index history (1d)  → data/market_data/nse/candles/1d/{date}.duckdb
   3b. India VIX history  → data/nifty_shield/vix_history.duckdb (NiftyShield vix_pctile)
-  4. Corporate actions   → equity_bhavcopy.duckdb (adds adjusted view)
+  4. Corporate actions   → fetch NSE's list, equity_bhavcopy.duckdb (adds adjusted view), staleness check
   5. Stock options       → data/market_data/stock_options_bhavcopy.duckdb
   6. 1m candles (Nifty200 + F&O stocks + Nifty/BankNifty/IndiaVIX/Sensex) → data/market_data/nse/candles/1m/{date}.duckdb (via fetch_upstox_historical.py)
   6b. CAS marks          → rebuild data/cas/cas_category.duckdb, re-mark is_synthetic on the re-fetched sessions
   7. Build Nifty 50 DB   → data/signal_engine/carry/nifty50.duckdb
   8. Build continuous    → data/signal_engine/trend/continuous.duckdb
-  9. Refresh strategies  → carry + ts_basis + ts_basis_daily signals
+  9. Refresh strategies  → carry + ts_basis + ts_basis_daily signals, then a dry-run check of their forward returns
 """
 from __future__ import annotations
 
@@ -356,9 +356,17 @@ def download_data(full: bool, lookback: int):
                 label="vix-history", timeout=600):
         all_ok = False
 
-    # 4. Corporate actions (eq bhavcopy → adjusted view; view is whole-panel, always full)
+    # 4. Corporate actions: fetch NSE's list, load it (whole panel, always full), then check
+    # the records against the price store. The load alone re-parsed a hand-fed archive and
+    # said OK for three months after it stopped (2026-09-12).
+    if not _run(SCRIPTS / "csmp" / "download_corporate_actions.py", args=["--refresh"],
+                label="corp-actions-download", timeout=300):
+        all_ok = False
     if not _run(SCRIPTS / "csmp" / "ingest_corporate_actions.py",
                 label="corp-actions", timeout=600):
+        all_ok = False
+    if not _run(SCRIPTS / "csmp" / "check_corporate_actions.py",
+                label="corp-actions-check", timeout=300):
         all_ok = False
 
     # 5. Stock options bhavcopy (positional: start end; default full start: 2016-02-11)
@@ -412,8 +420,12 @@ def build_derived():
 
 
 def refresh_strategies():
-    return _run(SCRIPTS / "refresh_all_strategies.py",
-                label="refresh-strategies", timeout=3600)
+    refreshed = _run(SCRIPTS / "refresh_all_strategies.py",
+                     label="refresh-strategies", timeout=3600)
+    # Dry run: fails while a stored return misses an action whose record arrived late.
+    checked = _run(SCRIPTS / "signal_engine" / "repair_forward_returns.py",
+                   label="fwd-returns-check", timeout=300)
+    return refreshed and checked
 
 
 def main():

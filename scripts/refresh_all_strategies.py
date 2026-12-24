@@ -3,6 +3,10 @@
 Only rebuilds data when source data has changed. Skips strategies
 whose output DB is already current.
 
+Stops before any build if an F&O name has repriced like a split or bonus and the
+corporate-action records do not explain it: the builds would store the false return
+and never revisit it. The next run after the records are loaded catches up.
+
 Usage: python scripts/refresh_all_strategies.py [--force] [--skip-{carry,ts-basis,daily}]
 """
 from __future__ import annotations
@@ -10,12 +14,16 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from scripts.csmp import check_corporate_actions as ca_check  # noqa: E402
+
 SCRIPTS = ROOT / "scripts"
 SIG_ENGINE = SCRIPTS / "signal_engine"
 
@@ -73,6 +81,11 @@ def _needs_rebuild(db_path, label, monthly=False):
 
     print(f"  [{label}] Stale — output={out_max}, source={src_max}")
     return True
+
+
+def _unadjusted_fo_moves():
+    since = date.today() - timedelta(days=ca_check.LOOKBACK_DAYS)
+    return ca_check.check(ca_check.EQ_DB, ca_check.FUT_DB, ca_check.RAW_DIR, since).blocking
 
 
 def _run(script_path, args=None, label=""):
@@ -162,6 +175,15 @@ def main():
     print(f"Source: {FUT_DB}")
     src_max = _latest_source_date()
     print(f"Latest source data: {src_max}\n")
+
+    moves = _unadjusted_fo_moves()
+    if moves:
+        print("REFUSED: no corporate action on record explains these moves. Nothing was built.")
+        for g in moves:
+            print(f"  {g.symbol} {g.trade_date}: opened at {g.open_ratio:.4f} x the {g.prev_date} close")
+        print("Load the records (scripts/csmp/download_corporate_actions.py --refresh, then "
+              "ingest_corporate_actions.py), then run this again.")
+        return 1
 
     all_ok = True
 
