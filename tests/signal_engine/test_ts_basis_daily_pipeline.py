@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import refresh_all_strategies as RS  # noqa: E402
+from scripts.csmp.check_corporate_actions import Gap  # noqa: E402
 import ts_basis_daily_options as O  # noqa: E402
 import ts_basis_daily_signals as S  # noqa: E402
 
@@ -25,7 +26,7 @@ D1 = date(2026, 9, 9)
 D2 = date(2026, 9, 10)
 
 
-def _refresh(monkeypatch, argv, fail=None):
+def _refresh(monkeypatch, argv, fail=None, gaps=()):
     calls = []
 
     def fake_run(script_path, args=None, label=""):
@@ -35,6 +36,7 @@ def _refresh(monkeypatch, argv, fail=None):
     monkeypatch.setattr(RS, "_run", fake_run)
     monkeypatch.setattr(RS, "_latest_source_date", lambda: D2)
     monkeypatch.setattr(RS, "_needs_rebuild", lambda *a, **k: True)
+    monkeypatch.setattr(RS, "_unadjusted_fo_moves", lambda: gaps)
     monkeypatch.setattr(sys, "argv", ["refresh_all_strategies.py", "--skip-carry", "--skip-ts-basis", *argv])
     return RS.main(), calls
 
@@ -57,6 +59,15 @@ def test_a_failed_daily_step_fails_the_refresh(monkeypatch, step):
     rc, calls = _refresh(monkeypatch, [], fail=step)
     assert rc == 1
     assert calls[-1][0] == step
+
+
+@pytest.mark.parametrize("argv", [[], ["--force"]])
+def test_an_fo_move_with_no_factor_stops_every_build(monkeypatch, capsys, argv):
+    """TECHM's 2026-11-30 bonus was stored as a -47 % forward return, and no build revisits one."""
+    gap = Gap("TECHM", date(2026, 11, 30), date(2026, 11, 27), 1813.9, 0.5022)
+    rc, calls = _refresh(monkeypatch, argv, gaps=[gap])
+    assert rc == 1 and calls == []
+    assert "TECHM" in capsys.readouterr().out
 
 
 def _stores(tmp_path, formation, source):

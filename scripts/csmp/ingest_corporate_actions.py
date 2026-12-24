@@ -33,6 +33,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from scripts.csmp.download_corporate_actions import archived_ranges  # noqa: E402
+
 DB_PATH = ROOT / "data" / "market_data" / "equity_bhavcopy.duckdb"
 RAW_DIR = ROOT / "data" / "market_data" / "corporate_actions_raw"
 
@@ -224,9 +226,13 @@ def parse_bonus_clause(purpose):
 
 def parse_nse_cf_ca():
     """Split and bonus legs from every CF-CA record. Both legs of a combined
-    action come from the same PURPOSE string and share its ex-date."""
+    action come from the same PURPOSE string and share its ex-date.
+
+    Where files overlap, the one that ends last answers for the dates it covers: an action
+    NSE has since moved to another ex-date would otherwise load at both."""
     events, factors, rejects = [], [], []
-    for fp in sorted(RAW_DIR.glob("CF-CA-equities-*.csv")):
+    newer = []
+    for start, end, fp in archived_ranges(RAW_DIR):
         source = f"NSE_CF-CA_{fp.name}"
         text = fp.read_bytes().decode("utf-8-sig")
         for row in csv.DictReader(io.StringIO(text)):
@@ -236,6 +242,8 @@ def parse_nse_cf_ca():
                 ex_date = datetime.strptime(
                     (row.get("EX-DATE") or "").strip(), "%d-%b-%Y").date()
             except ValueError:
+                continue
+            if any(lo <= ex_date <= hi for lo, hi in newer):
                 continue
             raw_json = json.dumps(row, default=str)[:4000]
 
@@ -281,6 +289,7 @@ def parse_nse_cf_ca():
                     "action_type": "BONUS", "reason": reason,
                     "purpose_raw": purpose, "source": source,
                 })
+        newer.append((start, end))
     return events, factors, rejects
 
 
@@ -859,8 +868,7 @@ def record_evidence_exceptions(con):
     return len(rows), len(exceptions), n_events
 
 
-def main():
-    con = duckdb.connect(str(DB_PATH))
+def rebuild(con):
     n_events, n_factors, n_rejects = purge_and_rebuild(con)
     ingest_etf_splits(con)
     ingest_special_dividends(con)
@@ -868,8 +876,17 @@ def main():
     register_relisting_factors(con)        # Prompt 1R4/1R5 — INDOSOLAR, SPENTEX factors
     assert_no_orphan_factors(con)          # Prompt 5 Task 1 — HALT on silently-dropped factors
     build_adjusted_view(con)
-    n_tested, n_exceptions, n_ex_dates = record_evidence_exceptions(con)
-    con.close()
+    return n_events, n_factors, n_rejects, *record_evidence_exceptions(con)
+
+
+def main():
+    con = duckdb.connect(str(DB_PATH))
+    try:
+        con.execute("BEGIN")    # a halt must not leave the records half rebuilt
+        n_events, n_factors, n_rejects, n_tested, n_exceptions, n_ex_dates = rebuild(con)
+        con.execute("COMMIT")
+    finally:
+        con.close()             # rolls back what was not committed
 
     print()
     print("=" * 56)
