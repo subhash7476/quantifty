@@ -10,6 +10,18 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 `book_returns` divided raw futures closes, so a split inside a hold read as a price move. The book went into 2026-12-23 short about Rs 1.32 lakh of BOSCHLTD (55,450 → 2,915 across a 20-for-1 change) and would have booked a false gain of about Rs 1.25 lakh. It now divides the exit by the `adjustment_factors` between the two closes. No recorded P&L changes: the 12-23 formation had not been processed. It relies on the corporate-action records being current, which the nightly check now enforces (`docs/reports/ops_data/CORPORATE_ACTION_RECORDS_STALE_2026-12-24.md`).
 
+## 2026-12-24 — Corporate actions are fetched nightly; stale records now fail the job
+
+The split and bonus records ended at ex-date 2026-09-11. The nightly job re-parsed files that had to be placed by hand, and reported OK. 23 factors were missing, and TECHM's 1:1 bonus (2026-11-30) was stored as a −47 % to −50 % forward return in carry monthly, carry weekly, `ts_basis` and TS Basis Daily.
+- **Fetch.** `download_corporate_actions.py --refresh` re-fetches the open file's whole range before each load.
+- **Load.** The rebuild is one transaction, and the newest file answers where files overlap.
+- **Check.** `check_corporate_actions.py` fails the job on a stale archive, a listed action that never loaded, or an unexplained split-sized F&O open. `refresh_all_strategies.py` then builds nothing.
+- **Repair.** `repair_forward_returns.py` lists stored returns that miss an action, nightly as a dry run; `--apply` rewrites them after a copy.
+- **Pending (operator):** loading the records and rewriting the four TECHM rows. Rehearsed on store copies; no live store was changed.
+- **Found, not fixed:** raw-price betas in `neutralize.py`, dividends ending 2026-07-31, ICICILIFE missing from the adjusted view, and raw futures returns in the combo paper book.
+
+*Ref:* `docs/reports/ops_data/CORPORATE_ACTION_RECORDS_STALE_2026-12-24.md`
+
 ## 2026-12-23 — TS Basis Daily prices split-adjusted 1m bars on the as-traded basis
 
 A full rebuild re-reads every post-CAS 1m file, and Upstox serves days fetched after a split or bonus already adjusted, while futures prices stay as traded. A rehearsal on copies moved TECHM's basis for 2026-11-20 → 11-27 from about 0.05 to about 10. The live store was never rebuilt that way.
