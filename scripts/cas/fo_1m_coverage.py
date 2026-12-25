@@ -25,7 +25,7 @@ CANDLES_1M_DIR = ROOT / "data" / "market_data" / "nse" / "candles" / "1m"
 UPSTOX_MASTER_DB = ROOT / "data" / "instruments" / "nse_fo_instruments.duckdb"
 
 
-def _upstox_isins(master_db: Path, symbols: list[str], as_of: date = date.max) -> dict[str, str]:
+def upstox_isins(master_db: Path, symbols: list[str], as_of: date = date.max) -> dict[str, str]:
     """{symbol: isin} for `symbols` from the EQ rows of the last Upstox master snapshot
     taken on or before `as_of`."""
     if not symbols or not Path(master_db).exists():
@@ -60,8 +60,8 @@ def fo_equity_keys(con, on: date, master_db: Path = UPSTOX_MASTER_DB,
         WHERE f.inst_type = 'FUTSTK' AND f.trade_date = ?
     """, [on]).fetchall()
     isins = {u: isin for u, isin in rows if isin}
-    isins.update(_upstox_isins(master_db, sorted({u for u, _ in rows}), as_of=as_of or on))
-    isins.update(_upstox_isins(master_db, sorted({u for u, _ in rows} - set(isins))))
+    isins.update(upstox_isins(master_db, sorted({u for u, _ in rows}), as_of=as_of or on))
+    isins.update(upstox_isins(master_db, sorted({u for u, _ in rows} - set(isins))))
     keys = {u: f"NSE_EQ|{isin}" for u, isin in isins.items()}
     return keys, sorted({u for u, _ in rows} - set(keys))
 

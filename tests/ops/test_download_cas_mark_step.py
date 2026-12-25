@@ -39,12 +39,24 @@ def _pipeline(monkeypatch, fetch_ok=True):
     return events
 
 
-def test_marks_from_the_start_the_fetch_used(monkeypatch):
+def test_marks_reach_one_lookback_further_back_than_the_fetch(monkeypatch):
     events = _pipeline(monkeypatch)
 
     assert D.download_data(full=False, lookback=7)
 
-    assert events == ["fetch", ("mark", date(2026, 10, 16))]
+    assert events == ["fetch", ("mark", date(2026, 10, 9))]
+
+
+def test_the_next_pass_covers_every_day_a_failed_marking_left_behind(monkeypatch):
+    """On 2026-11-17 marking stopped because another program had a 1m file open. The next pass
+    starts from the new store head, a day later, and its success would have hidden the gap."""
+    events = _pipeline(monkeypatch)
+    fetched_from = D._1m_start(False, 7)
+
+    D.download_data(full=False, lookback=7)     # the pass whose marking failed
+    D.download_data(full=False, lookback=7)
+
+    assert events[-1][1] <= fetched_from
 
 
 def test_marks_even_when_the_fetch_fails(monkeypatch):
@@ -52,7 +64,7 @@ def test_marks_even_when_the_fetch_fails(monkeypatch):
     events = _pipeline(monkeypatch, fetch_ok=False)
 
     assert D.download_data(full=False, lookback=7) is False
-    assert ("mark", date(2026, 10, 16)) in events
+    assert ("mark", date(2026, 10, 9)) in events
 
 
 def test_skip_1m_skips_the_mark(monkeypatch):
@@ -70,12 +82,12 @@ def test_a_failed_mark_fails_the_download(monkeypatch):
     assert D.download_data(full=False, lookback=7) is False
 
 
-def test_full_marks_from_thirty_days_back(monkeypatch):
+def test_full_marks_from_a_lookback_before_its_thirty_days(monkeypatch):
     events = _pipeline(monkeypatch)
 
     D.download_data(full=True, lookback=7)
 
-    assert ("mark", date(2026, 9, 23)) in events
+    assert ("mark", date(2026, 9, 16)) in events
 
 
 def test_mark_step_rebuilds_the_category_before_marking(monkeypatch):
@@ -95,5 +107,17 @@ def test_mark_step_fails_loud_on_a_marker_error(monkeypatch):
 
     monkeypatch.setattr(build_cas_category, "build", lambda: 370)
     monkeypatch.setattr(mark_synthetic_bars, "run", refuse)
+
+    assert D._mark_cas_synthetic(date(2026, 10, 16)) is False
+
+
+def test_a_file_in_use_fails_the_mark_step_and_not_the_whole_run(monkeypatch):
+    """Before its first mark a file is copied, and Windows refuses that while another program
+    has it open. The builds must still run, and the second try can mark it."""
+    def in_use(apply, since):
+        raise PermissionError(13, "Permission denied", "2026-10-26.duckdb")
+
+    monkeypatch.setattr(build_cas_category, "build", lambda: 370)
+    monkeypatch.setattr(mark_synthetic_bars, "run", in_use)
 
     assert D._mark_cas_synthetic(date(2026, 10, 16)) is False

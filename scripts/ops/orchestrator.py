@@ -629,11 +629,12 @@ def _dispatch_catchup(*, stamp_path: Path = CATCHUP_STAMP, log_dir: Path = CATCH
     At most once per calendar day (`_catchup_due`). Output goes to a dated log —
     a detached child's console output is otherwise lost, failures included.
     `--download-only`: the derived builds ran out of memory beside the live stack
-    on 2026-09-29, so they stay with the 22:00 run."""
+    on 2026-09-29, so they stay with the 22:00 run. `--notify`: it reports a gap it
+    filled or could not fill to Telegram, because nothing here reads its exit code."""
     if not _catchup_due(stamp_path=stamp_path):
         _logger.info("catch-up download already dispatched today — skipping")
         return
-    argv = argv or [PY, str(ROOT / "scripts" / "download_all_data.py"), "--download-only"]
+    argv = argv or [PY, str(ROOT / "scripts" / "download_all_data.py"), "--download-only", "--notify"]
     flags = _CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     kw = {"cwd": str(ROOT), "stderr": subprocess.STDOUT,
           "env": {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}}

@@ -9,6 +9,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import threading
 import pandas as pd
+import requests
 
 # Add the root directory to the path so we can import core modules
 ROOT = os.path.join(os.path.dirname(__file__), '..')
@@ -99,15 +100,33 @@ def get_date_chunks(from_date: str, to_date: str, unit: str) -> list:
         
     return chunks
 
+# Upstox drops single connections on some evenings, for a few seconds at a time; the same
+# call goes through shortly after. Without a second try 16 names lost 2026-12-21.
+CALL_TRIES = 3
+CALL_PAUSE_SECONDS = 2
+
+
+def _call(fetch, **params):
+    """One Upstox call, made again when the connection was dropped."""
+    for left in reversed(range(CALL_TRIES)):
+        limiter.wait()
+        try:
+            return fetch(**params)
+        except requests.exceptions.ConnectionError:
+            if not left:
+                raise
+            time.sleep(CALL_PAUSE_SECONDS)
+
+
 def fetch_symbol_data(client, symbol, unit, interval, from_date, to_date):
     """Fetch all chunks for a single symbol."""
     chunks = get_date_chunks(from_date, to_date, unit)
     all_candles = []
     
     for start_chunk, end_chunk in chunks:
-        limiter.wait()
         try:
-            candles = client.fetch_historical_candles_v3(
+            candles = _call(
+                client.fetch_historical_candles_v3,
                 instrument_key=symbol,
                 unit=unit,
                 interval=interval,
@@ -124,9 +143,9 @@ def fetch_symbol_data(client, symbol, unit, interval, from_date, to_date):
 
 def fetch_symbol_intraday(client, symbol, unit, interval):
     """Fetch today's intraday candles for a single symbol (no date params)."""
-    limiter.wait()
     try:
-        candles = client.fetch_intraday_candles_v3(
+        candles = _call(
+            client.fetch_intraday_candles_v3,
             instrument_key=symbol,
             unit=unit,
             interval=interval,
