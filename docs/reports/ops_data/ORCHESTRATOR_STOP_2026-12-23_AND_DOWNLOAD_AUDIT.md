@@ -63,8 +63,9 @@ Windows log. The Ctrl+C part did not show up in my test, so it rests on the real
   The option-chain snapshots for those minutes cannot be recovered.
 - **The paper trade.** The decision code failed 31 times from 13:01 to 13:31 with `no 13pm checkpoint produced`.
 - **The morning part of the session record.** The saved package covers 12:28 onwards only (202 bars, not about 395).
-  Whether this session counts in the E008 paper window is the operator's decision. The same question is open for
-  10 December, which has no package at all (run check of 18 December, section 6).
+  The evidence report (`assemble_report.py`) counts neither this session, which has no trade, nor 10 December, which
+  has no package at all (run check of 18 December, section 6). Without them 41 sessions and 41 round trips count in
+  the E008 paper window up to 24 December; it needs 20 and 30.
 - **No Telegram message was sent.** The wrapper sends one only after the orchestrator returns, and it was ended too.
 
 ### The bug behind the lost trade
@@ -209,7 +210,11 @@ not in any other log checked, nor in the tracked files on `main`, and git ignore
 
 ---
 
-## 5. Suggested fixes (none made)
+## 5. Suggested fixes
+
+Built after this report: fix 2, which the operator chose, and with it the code part of fix 4, because the nightly message uses the
+same sender. The Nifty 200 list no longer needs to be updated, because the job now looks up each name's current code. Design:
+`docs/superpowers/specs/2026-12-25-nightly-download-check-design.md`. The other fixes are open.
 
 | # | Fix | Why |
 |---|---|---|

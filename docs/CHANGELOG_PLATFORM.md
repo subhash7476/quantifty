@@ -6,6 +6,18 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-25 — The nightly download checks the stores and reports every night
+
+A step's `OK` only said that its script had not crashed, so a night without data could end silently. `scripts/ops/download_check.py` now reads the stores for the day itself: equity prices, delivery, stock and index futures, stock options, daily index prices, VIX history, 1-minute bars by name, SPAN, and the TS Basis Daily signals.
+- **Second try.** When something is missing or a step failed, the 22:00 run waits 10 minutes and downloads once more, before the signals are built. The Upstox fetcher makes a dropped call up to three times.
+- **One message a night.** `DOWNLOAD OK` or `DOWNLOAD PROBLEM`, one line on weekday holidays. New exit code 3: a problem whose message was delivered, so `run_if_session.py` adds no second alert. The morning catch-up speaks only after a gap, a failed step or a crash.
+- **Hidden failures.** `refresh_all_strategies.py` ignored the result of three steps (Carry neutralising and facts, TS Basis facts) and now exits 1 with them. The CAS marking reaches a week further back than the fetch, so a pass whose marking failed leaves no day unmarked, and a 1-minute file that another program has open fails that step instead of ending the whole run.
+- **Share codes.** The Nifty 200 names are asked for under their current ISIN, so BOSCHLTD's retired code is no longer requested.
+- **Bot token.** A failed Telegram send logs only the kind of error. The text of the error holds the address with the token.
+- **Tried on copies.** 63 of 63 past sessions pass, and five incomplete nights since September, recreated, are each reported with what was missing.
+
+*Ref:* `docs/superpowers/specs/2026-12-25-nightly-download-check-design.md`
+
 ## 2026-12-25 — The 23 December orchestrator stop was a closed window; downloads and their alerts audited
 
 Findings only. No code, store or setting changed.

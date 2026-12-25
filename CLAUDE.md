@@ -98,6 +98,11 @@ the Upstox app or WhatsApp → webhook via an ngrok static domain; `scripts/ops/
 the fallback. Tokens expire at 03:30 after issue, not after an age limit. Setup: runbook
 `docs/reports/ops_data/OPS_ORCHESTRATOR_RUNBOOK.md`.
 
+**Nightly download message:** the 22:00 run checks the stores themselves, not exit codes
+(`scripts/ops/download_check.py`, read-only, `--date` by hand), downloads once more after 10 minutes when
+the day is incomplete, then builds, and sends one Telegram message every trading night, good or bad. No
+message by 22:45 means trouble; `exit 3` = a problem already reported. **A new nightly store belongs in that check.**
+
 ---
 
 ## Data Layout
