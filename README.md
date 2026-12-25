@@ -325,19 +325,20 @@ It covers:
 
 ## Before you rely on it
 
-- **The holiday calendar runs out on 2026-12-31.** From 2027-01-01 every scheduled
-  run exits with code 2 and sends an alert until 2027 is added:
-  - the 2027 NSE holidays go into `core/market/nse_holidays.py` and into NiftyShield's
+- **The holiday calendar runs out on 2027-12-31.** From 2028-01-01 every scheduled
+  run exits with code 2 and sends an alert until 2028 is added:
+  - the 2028 NSE holidays go into `core/market/nse_holidays.py` and into NiftyShield's
     copy in `strategies/nifty_shield_v1/exchange_holidays.py` (a test fails if the two differ);
-  - in `core/market/trading_calendar.py`, move `COVERAGE_LAST` to 2027-12-31 and add
+  - in `core/market/trading_calendar.py`, move `COVERAGE_LAST` to 2028-12-31 and add
     that year's special closures and weekend sessions;
   - editing NiftyShield's copy changes its execution hash, so re-pin
     `FROZEN_EXECUTION_HASH` and `WINDOW_START` in `scripts/nifty_shield_paper/identity.py`.
 
-  Do this in December.
-- **Special sessions** (Diwali Muhurat) must be added before they happen. Put the
+  Do this in December. NSE published the 2027 list on 2026-12-22.
+- **Special sessions** (Diwali Muhurat) must be added before they happen. The next is
+  Friday 2027-10-29; NSE will announce its hours later. Put the
   hours in `SPECIAL_SESSIONS` in `core/market/session_schedule.py`; otherwise the day
-  gets the normal schedule (derivatives 09:15–15:40). A session from 2026-08-03 on
+  gets the normal schedule (derivatives 09:15–15:45). A session from 2026-08-03 on
   closes through the closing auction, so register it with `_special_cas()`, with the
   auction and closing times from NSE's circulars, not with `_special()`; a test fails
   on a post-CAS entry that has no auction. If the session falls on a

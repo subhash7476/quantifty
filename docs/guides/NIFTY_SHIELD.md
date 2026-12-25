@@ -1,7 +1,8 @@
 # NiftyShield — how it trades (paper reference strategy)
 
 > **Paper only. Not validated. Not advice.** NiftyShield is in a forward paper
-> window (E008, restarted 2026-10-14 after a holiday-expiry fix) that exists to find out whether it works. It has
+> test (E008) that exists to find out whether it works. The window that began on
+> 2026-10-19 is closed, and a new one starts on 2027-01-01. The strategy has
 > no out-of-sample performance claim. Its paper runner is hard-wired to
 > `ExecutionMode.PAPER` — it cannot route a real order, and the files that decide
 > what it trades are frozen under an execution hash

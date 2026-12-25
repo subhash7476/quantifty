@@ -6,6 +6,18 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-25 — The trading calendar covers 2027
+
+`trading_calendar.is_session()` refused every date after 2026-12-31, so both scheduled jobs would have stopped with exit 2 from Friday 2027-01-01.
+- **Source.** NSE/CMTR/78111 and NSE/FAOP/78112, both dated 2026-12-22 and read from NSE's archive. Nine weekday closures, from 2027-01-26 to 2027-06-16.
+- **Muhurat.** NSE also lists Friday 2027-10-29, but a Muhurat session runs that day, so it stays a session. NSE has not announced the hours. They must be in `SPECIAL_SESSIONS` before that day, or the code runs it as a normal one.
+- **January expiry.** 26 January is a holiday, so that week's Nifty weekly and the monthly contracts expire on Monday 2027-01-25. STRADDLE-M10 cycle 4 enters on 2027-01-11 and exits on 2027-01-22.
+- **Straddle capture.** It no longer stops on 2026-12-29 to 12-31, when it looks ahead to January's expiry. No capture was due on those days.
+- **E008.** NiftyShield's own copy of the list has the same nine rows. It is inside the execution hash, now `1125ed97…` (was `7a1bc61f…`). The window that began on 2026-10-19 is closed and kept as the E008 evidence (41 sessions and 41 round trips by 2026-12-24); the new one starts on 2027-01-01.
+- **Next year.** The jobs stop again from 2028-01-01 until that year is added.
+
+*Ref:* `docs/reports/ops_data/NSE_HOLIDAYS_2027_2026-12-25.md`
+
 ## 2026-12-25 — The nightly download checks the stores and reports every night
 
 A step's `OK` only said that its script had not crashed, so a night without data could end silently. `scripts/ops/download_check.py` now reads the stores for the day itself: equity prices, delivery, stock and index futures, stock options, daily index prices, VIX history, 1-minute bars by name, SPAN, and the TS Basis Daily signals.

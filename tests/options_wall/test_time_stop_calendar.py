@@ -58,6 +58,7 @@ def _step(ex, expiry, now):
     (date(2026, 8, 18), date(2026, 8, 17)),    # Tue expiry, Mon session
     (date(2026, 10, 19), date(2026, 10, 16)),  # Mon expiry (Dussehra-shifted), Fri session
     (date(2026, 4, 15), date(2026, 4, 13)),    # Wed expiry, Tue 04-14 holiday
+    (date(2027, 4, 20), date(2027, 4, 16)),    # Tue expiry, Mon 04-19 holiday
 ])
 def test_the_stop_day_is_the_last_session_before_expiry(expiry, stop_day):
     assert time_stop_day(expiry) == stop_day

@@ -162,6 +162,10 @@ session.
 
 ## 7. Assembling the report (at window close)
 
+> **The window of 2026-10-19 is closed but not yet reported.** The current pins exclude its
+> sessions. Run this section from a checkout of `85f64ee` (the old pins) with `--data-root` on
+> the live store; see the last E008 note in `docs/STRATEGY_PROMOTION_LEDGER.md`.
+
 ```powershell
 python scripts/nifty_shield_paper/assemble_report.py --run-tests
 ```

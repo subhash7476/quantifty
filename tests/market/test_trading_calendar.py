@@ -67,6 +67,34 @@ def test_previous_session(d, expected):
     assert previous_session(d) == expected
 
 
+@pytest.mark.parametrize("d,expected", [
+    (date(2026, 12, 31), True),
+    (date(2027, 1, 1), True),     # Fri; NSE does not close for New Year
+    (date(2027, 1, 25), True),
+    (date(2027, 1, 26), False),   # Tue, Republic Day
+    (date(2027, 1, 27), True),
+    (date(2027, 4, 13), True),
+    (date(2027, 4, 14), False),   # Ambedkar Jayanti, then Ram Navami
+    (date(2027, 4, 15), False),
+    (date(2027, 4, 16), True),
+    (date(2027, 4, 19), False),   # Mahavir Jayanti
+    (date(2027, 10, 29), True),   # Fri Muhurat
+    (date(2027, 10, 30), False),  # Sat, Diwali-Balipratipada
+    (date(2027, 12, 31), True),
+])
+def test_2027_follows_the_nse_circular(d, expected):
+    assert is_session(d) is expected
+
+
+@pytest.mark.parametrize("d,expected", [
+    (date(2027, 1, 1), date(2026, 12, 31)),   # across the year end
+    (date(2027, 1, 27), date(2027, 1, 25)),
+    (date(2027, 4, 20), date(2027, 4, 16)),   # Mon holiday after a two-day closure
+])
+def test_previous_session_in_2027(d, expected):
+    assert previous_session(d) == expected
+
+
 def test_previous_session_is_strictly_earlier():
     assert previous_session(date(2024, 1, 20)) == date(2024, 1, 19)
 
@@ -99,12 +127,12 @@ def test_additional_sessions_and_closures_are_disjoint_from_holidays():
     assert not ADDITIONAL_SESSIONS & SPECIAL_CLOSURES
 
 
-def test_declared_coverage_is_2023_through_2026():
+def test_declared_coverage_is_2023_through_2027():
     assert COVERAGE_FIRST == date(2023, 1, 1)
-    assert COVERAGE_LAST == date(2026, 12, 31)
+    assert COVERAGE_LAST == date(2027, 12, 31)
 
 
-@pytest.mark.parametrize("d", [date(2022, 12, 30), date(2027, 1, 4)])
+@pytest.mark.parametrize("d", [date(2022, 12, 30), date(2028, 1, 3)])
 def test_is_session_refuses_dates_outside_coverage(d):
     with pytest.raises(OutsideCoverage):
         is_session(d)

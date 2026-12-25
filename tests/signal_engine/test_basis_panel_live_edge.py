@@ -96,6 +96,14 @@ def test_without_the_holiday_the_same_date_keeps_the_near_contract(tmp_path, mon
                   monkeypatch=monkeypatch)[date(2026, 9, 30)] == exp
 
 
+def test_the_january_2027_roll_is_decided_from_the_listed_holidays(tmp_path):
+    # Tue 01-26 is Republic Day, so the near contract expires Mon 01-25: 01-20 is T-3, 01-19 is T-4.
+    near, following = date(2027, 1, 25), date(2027, 2, 23)
+    sel = _panel(tmp_path, _weekdays(date(2027, 1, 4), date(2027, 1, 20)), [near, following])
+    assert sel[date(2027, 1, 20)] == following
+    assert sel[date(2027, 1, 19)] == near
+
+
 def test_raises_when_an_uncovered_year_could_flip_the_roll(tmp_path, monkeypatch):
     # Near expiry 2027-01-26 is 4 weekdays after 01-20, and no 2027 holidays are known.
     days = _weekdays(date(2027, 1, 4), date(2027, 1, 20))

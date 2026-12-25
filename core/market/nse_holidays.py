@@ -16,7 +16,12 @@ NSE/CMTR/57285 (2023-06-27) moving Bakri Id from Jun 28 to Jun 29;
 2024 annual schedule NSE/CMTR/59722 (2023-12-12) — the May 20 and Nov 20
 2024 election closures (NSE/CMTR/61518, Apr 2024; NSE/CMTR/64960,
 2024-11-08) are ad-hoc special closures, not ordinary entries here;
-2025 annual schedule NSE/CMTR/65587 (2024-12-13).
+2025 annual schedule NSE/CMTR/65587 (2024-12-13);
+2027 annual schedule NSE/CMTR/78111 (2026-12-22), the same table as
+NSE/FAOP/78112 (F&O, 2026-12-22), both read 2026-12-25. Its remaining weekday
+row, Fri 2027-10-29 (Diwali Laxmi Pujan), is the Muhurat session day and so is
+not listed here. NSE had not announced the hours; when it does, add them to
+`session_schedule.SPECIAL_SESSIONS`.
 """
 from __future__ import annotations
 
@@ -80,6 +85,15 @@ NSE_HOLIDAYS: frozenset[date] = frozenset({
     date(2026, 11, 10),  # Diwali-Balipratipada
     date(2026, 11, 24),  # Prakash Gurpurb Sri Guru Nanak Dev
     date(2026, 12, 25),  # Christmas
+    date(2027, 1, 26),   # Republic Day
+    date(2027, 3, 10),   # Id-Ul-Fitr (Ramadan Eid)
+    date(2027, 3, 22),   # Holi
+    date(2027, 3, 26),   # Good Friday
+    date(2027, 4, 14),   # Dr. Baba Saheb Ambedkar Jayanti
+    date(2027, 4, 15),   # Shri Ram Navami
+    date(2027, 4, 19),   # Shri Mahavir Jayanti
+    date(2027, 5, 17),   # Bakri Id
+    date(2027, 6, 16),   # Muharram
 })
 
 
