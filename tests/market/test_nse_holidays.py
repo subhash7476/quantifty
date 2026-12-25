@@ -25,6 +25,12 @@ EXISTING_2026 = {
     date(2026, 9, 14), date(2026, 10, 2), date(2026, 10, 20), date(2026, 11, 10), date(2026, 11, 24),
     date(2026, 12, 25),
 }
+# NSE/CMTR/78111 and NSE/FAOP/78112 (both 2026-12-22), weekday table, less row 10:
+# Fri 2027-10-29 (Diwali Laxmi Pujan) is the Muhurat session day.
+CIRCULAR_2027 = {
+    date(2027, 1, 26), date(2027, 3, 10), date(2027, 3, 22), date(2027, 3, 26), date(2027, 4, 14),
+    date(2027, 4, 15), date(2027, 4, 19), date(2027, 5, 17), date(2027, 6, 16),
+}
 
 
 @pytest.mark.parametrize("d", SUPPLIED_2023 + SUPPLIED_2024 + SUPPLIED_2025)
@@ -41,6 +47,10 @@ def test_2026_entries_are_unchanged():
     assert {d for d in NSE_HOLIDAYS if d.year == 2026} == EXISTING_2026
 
 
+def test_2027_entries_are_the_circular_dates_less_the_muhurat_day():
+    assert {d for d in NSE_HOLIDAYS if d.year == 2027} == CIRCULAR_2027
+
+
 def test_every_holiday_is_a_weekday():
     assert all(d.weekday() < 5 for d in NSE_HOLIDAYS)
 
@@ -49,6 +59,7 @@ def test_every_holiday_is_a_weekday():
     date(2023, 11, 12),  # Muhurat - SPECIAL_SESSIONS territory, not this list
     date(2024, 11, 1),   # Muhurat
     date(2025, 10, 21),  # Muhurat
+    date(2027, 10, 29),  # Muhurat - on NSE's 2027 list, but it trades
     date(2024, 1, 22),   # special trading holiday - kept out of the ordinary list
     date(2024, 1, 20),   # Saturday trading session
     date(2025, 2, 1),    # Saturday Budget trading session

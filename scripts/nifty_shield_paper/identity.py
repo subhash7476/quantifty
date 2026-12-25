@@ -18,8 +18,8 @@ from datetime import date
 from pathlib import Path
 from typing import Iterable, Optional
 
-WINDOW_START = date(2026, 10, 19)
-FROZEN_EXECUTION_HASH = "7a1bc61f0f4894db0165c138382bea3864c5964cbb709ba1dea11d82ed088bb1"
+WINDOW_START = date(2027, 1, 1)
+FROZEN_EXECUTION_HASH = "1125ed973d6c7c8409c96717a31469fb23648eda98b71b4d7fe7d6d408d43a39"
 
 EXECUTION_GLOBS = (
     "strategies/nifty_shield_v1/*.py",

@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from scripts.ops import run_if_session as ris
 
 
@@ -75,8 +77,23 @@ def test_a_weekend_stays_silent(tmp_path):
     assert alerts == []
 
 
+@pytest.mark.parametrize("target, call, on_the_holiday", [
+    ("orchestrator", ("orchestrator.py", []), []),
+    ("download", ("download_all_data.py", ["--notify"]),
+     ["NO DOWNLOAD TODAY: Tue 26 Jan 2027 is not a trading day."]),
+    ("straddle_capture", ("straddle_cycle_capture.py", []), []),
+])
+def test_scheduled_jobs_run_through_the_turn_of_2027_and_skip_republic_day(target, call, on_the_holiday, tmp_path):
+    for day in (date(2026, 12, 31), date(2027, 1, 1)):
+        rc, calls, alerts, _ = _run(target, day, tmp_path)
+        assert (rc, calls, alerts) == (0, [call], []), day
+    rc, calls, alerts, log = _run(target, date(2027, 1, 26), tmp_path)
+    assert (rc, calls, alerts) == (0, [], on_the_holiday)
+    assert f"SKIP {target} 2027-01-26" in log
+
+
 def test_outside_calendar_coverage_fails_loudly(tmp_path):
-    rc, calls, alerts, log = _run("orchestrator", date(2027, 1, 4), tmp_path)
+    rc, calls, alerts, log = _run("orchestrator", date(2028, 1, 3), tmp_path)
     assert rc == 2
     assert calls == []
     assert len(alerts) == 1 and "nse_holidays" in alerts[0]

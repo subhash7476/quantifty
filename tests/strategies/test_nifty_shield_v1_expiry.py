@@ -40,6 +40,9 @@ def test_strategy_calendar_copy_equals_exchange_calendar():
     (date(2026, 11, 3), date(2026, 11, 9)),
     (date(2026, 11, 16), date(2026, 11, 23)),    # Guru Nanak week
     (date(2026, 11, 17), date(2026, 11, 23)),
+    (date(2027, 1, 18), date(2027, 1, 25)),      # Republic Day (Tue 01-26) week
+    (date(2027, 1, 22), date(2027, 1, 25)),
+    (date(2027, 1, 25), date(2027, 2, 2)),
 ])
 def test_nearest_expiry_follows_the_exchange_calendar(session, expected):
     assert structures.nearest_expiry(session, 2, UNDERLYING) == expected
@@ -57,7 +60,7 @@ def test_without_holidays_it_is_the_legacy_weekday_rule():
 
 def test_every_session_gets_a_tradable_weekly_at_least_min_days_out():
     d = date(2026, 10, 14)
-    while d <= date(2026, 12, 31):
+    while d <= date(2027, 12, 31):
         expiry = structures.nearest_expiry(d, 2, UNDERLYING)
         assert expiry.weekday() < 5 and expiry not in NSE_HOLIDAYS, (d, expiry)
         assert (expiry - d).days >= 2, (d, expiry)

@@ -122,6 +122,18 @@ def test_the_calendar_gives_the_dates_pinned_in_pre_registration_section_2(expir
     assert cap.cycle_role(exit_, [expiry]) == ("exit", expiry)
 
 
+def test_the_january_2027_cycle_counts_back_from_the_monday_expiry():
+    # Tue 2027-01-26 is Republic Day, so the monthly contracts expire Mon 01-25
+    expiry = date(2027, 1, 25)
+    assert cap.cycle_role(date(2027, 1, 11), [expiry]) == ("entry", expiry)
+    assert cap.cycle_role(date(2027, 1, 22), [expiry]) == ("exit", expiry)
+
+
+@pytest.mark.parametrize("today", [date(2026, 12, 29), date(2026, 12, 30), date(2026, 12, 31)])
+def test_the_last_sessions_of_2026_can_look_ahead_to_the_january_expiry(today):
+    assert cap.cycle_role(today, [date(2026, 12, 29), date(2027, 1, 25)]) is None
+
+
 def test_the_sunday_muhurat_is_not_a_capture_session():
     # 2026-11-08 traded, so is_session is True, but D10 does not count it
     assert cap.cycle_role(date(2026, 11, 8), [date(2026, 11, 23)]) is None

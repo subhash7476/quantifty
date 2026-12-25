@@ -68,7 +68,9 @@ respawned what it had killed.
 
 ## Scheduled start and phone approval
 Task Scheduler (`\Nifty\Orchestrator` 09:10, `\Nifty\DownloadAll` 22:00) runs both
-through `scripts/ops/run_if_session.py`, which skips non-sessions. Re-register with
+through `scripts/ops/run_if_session.py`, which skips non-sessions. The calendar covers
+dates to 2027-12-31: from 2028-01-01 both exit 2 and alert until that year is added
+(README, "Before you rely on it"). Re-register with
 `scripts/ops/register_scheduled_tasks.ps1`. The 22:00 run downloads and builds; the
 orchestrator's once-a-day morning catch-up runs `download_all_data.py --download-only`
 (the builds ran out of memory beside the live stack on 2026-09-29).

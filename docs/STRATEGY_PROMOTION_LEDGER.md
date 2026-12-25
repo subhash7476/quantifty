@@ -303,6 +303,36 @@ standing reference for the ledger format and auditability.
       - Tests: `tests/execution/test_e008_live_ledger.py`,
         `tests/runtime/test_driver_fill_poll.py`,
         `tests/brokers/test_upstox_live_order_path.py`.
+    - **Window CLOSED and a new one declared 2026-12-25 (before the new window's first session,
+      2027-01-01)** — a note, not a grant. The operator decided on 2026-12-25 to keep the closed
+      window as the E008 evidence. One execution file changes,
+      `strategies/nifty_shield_v1/exchange_holidays.py`.
+      - **The change.** Nine rows: NSE's weekday holidays for 2027 (NSE/CMTR/78111 and
+        NSE/FAOP/78112, both dated 2026-12-22). No rule or threshold changes.
+      - **What it does.** 2027-01-26 (Republic Day) is a Tuesday, so that week's Nifty contracts
+        expire on Mon 2027-01-25. Without the rows, the five sessions from 2027-01-18 to 01-22
+        would look for a 26 January contract, which is not listed. The expiry is the same on every
+        other session from 2026-10-19 to 2027-12-31. The 2026-12-24 session replays identically
+        on the old and the new code.
+      - **The closed window** began on 2026-10-19 on `7a1bc61f…8bb1` and ends with the last
+        session recorded on that hash before the pull. By 2026-12-24 it held 41 counting
+        sessions and 41 round trips (20 and 30 are needed). Six more sessions do not count:
+        11-25, 11-27 and 12-23 had no trade; 11-08 (the Sunday Muhurat) and 11-16 (no Upstox
+        token) were not run; 12-10 traded, a gain of Rs 1,619 after fees, but the session was
+        killed at 15:50 before it could write its evidence package.
+      - **Still needed for the grant:** a replay, the kill-switch drill, the full test suite at
+        the window's commit, and the report. `assemble_report.py` on the new pins excludes the
+        closed window, so run it from a checkout of `85f64ee`, which still has the old pins,
+        with `--data-root` on the live store. It also needs a fix first: it crashes on the
+        `ENTRY_MARGIN` row of 2026-09-07 14:32, which has no session. On copies, the replay
+        and the drill of 12-24 both passed.
+      - **Config unchanged:** `config_hash 8374e922…ca10`.
+      - New hash `1125ed97…3a39` (was `7a1bc61f…8bb1`); `WINDOW_START` moves 2026-10-19 →
+        **2027-01-01**. Valid only if the change is on `main` in `F:\Nifty` before the 09:10 start
+        on 2027-01-01; if it merges later, `WINDOW_START` moves to the next session. A session run
+        on the new hash before 2027-01-01 counts in neither window.
+      - Tests: `tests/strategies/test_nifty_shield_v1_expiry.py`. Report:
+        `docs/reports/ops_data/NSE_HOLIDAYS_2027_2026-12-25.md`.
 - E009 — (first external strategy Stage 3 LIVE CANDIDATE grant)
 - E010 — (first external strategy Stage 4 LIVE APPROVED grant)
 - E011+ — (suspension, incident, audit, cap-raise entries)

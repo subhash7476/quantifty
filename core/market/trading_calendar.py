@@ -25,7 +25,7 @@ from datetime import date, timedelta
 from core.market.nse_holidays import NSE_HOLIDAYS
 
 COVERAGE_FIRST = date(2023, 1, 1)
-COVERAGE_LAST = date(2026, 12, 31)
+COVERAGE_LAST = date(2027, 12, 31)
 
 # Longest walk previous_session may take. The largest real gap in coverage is a
 # weekend plus holidays; anything longer means the chronology is wrong.

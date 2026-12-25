@@ -109,6 +109,8 @@ def test_a_night_without_internet_names_every_store(data):
     (datetime(2026, 12, 23, 20, 59), date(2026, 12, 22)),   # today's files are not all out
     (datetime(2026, 12, 28, 9, 11), date(2026, 12, 24)),    # Monday after the Christmas holiday
     (datetime(2026, 12, 25, 22, 0), date(2026, 12, 24)),    # a run by hand on the holiday
+    (datetime(2027, 1, 1, 22, 0), date(2027, 1, 1)),        # the first night of the next year
+    (datetime(2027, 1, 27, 9, 11), date(2027, 1, 25)),      # the morning after Republic Day
 ])
 def test_a_run_is_about_the_newest_day_whose_files_should_be_out(now, day):
     assert C.expected_session(now) == day
