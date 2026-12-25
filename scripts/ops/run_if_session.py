@@ -11,6 +11,10 @@ next year's holidays must be added before the jobs can run again. The target
 runs in this process (runpy), so Ctrl+C reaches the orchestrator's own clean
 shutdown and Task Scheduler tracks the real process.
 
+The download sends its own Telegram report every night (`--notify`), so silence
+means trouble. That is why a weekday holiday gets one line, and why no alert
+follows an exit code that says the report has been delivered.
+
 Each run's stdout/stderr is also teed into
 `data/ops/logs/<target>_<date>.log` (the START line names it), so a non-zero
 exit leaves its traceback on disk. Scheduler-level outcomes stay in
@@ -35,6 +39,10 @@ TARGETS = {
     "download": ROOT / "scripts" / "download_all_data.py",
     "straddle_capture": ROOT / "scripts" / "research" / "options_seller_edge" / "straddle_cycle_capture.py",
 }
+# Flags a target gets on every scheduled run.
+FLAGS = {"download": ["--notify"]}
+# Exit code by which a target says that the operator has its report already.
+REPORTED_ITSELF = {"download": 3}
 LOG_PATH = ROOT / "data" / "ops" / "scheduled_runs.log"
 
 
@@ -138,13 +146,16 @@ def main(argv: Optional[List[str]] = None, today: Optional[date] = None,
         return 2
     if not session:
         _log(log_path, f"SKIP {target} {today}: not a trading session")
+        if target == "download" and today.weekday() < 5:
+            alert(f"NO DOWNLOAD TODAY: {today:%a} {today.day} {today:%b %Y} is not a trading day.")
         return 0
 
+    extra = FLAGS.get(target, []) + extra
     run_log = log_path.parent / "logs" / f"{target}_{today.isoformat()}.log"
     _log(log_path, f"START {target} {today} args={extra} log={run_log}")
     rc = _run_logged(runner, TARGETS[target], extra, run_log)
     _log(log_path, f"END {target} {today} exit {rc}")
-    if rc != 0:
+    if rc not in (0, REPORTED_ITSELF.get(target)):
         alert(f"SCHEDULED {target} {today} finished with exit {rc} — "
               f"see {log_path} and {run_log}")
     return rc

@@ -6,6 +6,29 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 
 ---
 
+## 2026-12-25 — The nightly download checks the stores and reports every night
+
+A step's `OK` only said that its script had not crashed, so a night without data could end silently. `scripts/ops/download_check.py` now reads the stores for the day itself: equity prices, delivery, stock and index futures, stock options, daily index prices, VIX history, 1-minute bars by name, SPAN, and the TS Basis Daily signals.
+- **Second try.** When something is missing or a step failed, the 22:00 run waits 10 minutes and downloads once more, before the signals are built. The Upstox fetcher makes a dropped call up to three times.
+- **One message a night.** `DOWNLOAD OK` or `DOWNLOAD PROBLEM`, one line on weekday holidays. New exit code 3: a problem whose message was delivered, so `run_if_session.py` adds no second alert. The morning catch-up speaks only after a gap, a failed step or a crash.
+- **Hidden failures.** `refresh_all_strategies.py` ignored the result of three steps (Carry neutralising and facts, TS Basis facts) and now exits 1 with them. The CAS marking reaches a week further back than the fetch, so a pass whose marking failed leaves no day unmarked, and a 1-minute file that another program has open fails that step instead of ending the whole run.
+- **Share codes.** The Nifty 200 names are asked for under their current ISIN, so BOSCHLTD's retired code is no longer requested.
+- **Bot token.** A failed Telegram send logs only the kind of error. The text of the error holds the address with the token.
+- **Tried on copies.** 63 of 63 past sessions pass, and five incomplete nights since September, recreated, are each reported with what was missing.
+
+*Ref:* `docs/superpowers/specs/2026-12-25-nightly-download-check-design.md`
+
+## 2026-12-25 — The 23 December orchestrator stop was a closed window; downloads and their alerts audited
+
+Findings only. No code, store or setting changed.
+- **Stop.** The orchestrator's window was closed at 11:51 and the PC went off two minutes later. Closing a window that holds the same arrangement of stand-in programs gives the same exit codes in the same order, so the `0xC0000005` crash reports are a side effect. Nothing alerted.
+- **Lost trade.** After the 12:28 restart one Bank Nifty minute (12:27) was missing. `compute_13pm_state` (`scripts/daytype/publish_facts.py:113`) pairs Nifty and Bank Nifty by row number, so the 13:00 bar was cut off and no decision fired. With the complete bars it gives BullTrend. On 2026-08-31 the same message had a larger cause: half of Bank Nifty's morning was missing.
+- **Downloads.** All 63 sessions from 2026-09-24 to 2026-12-24 are present in every store the nightly job fills. The closing print is missing for stocks on 12-08 and for the two indices on 11-23, 11-30, 12-03 and 12-14.
+- **Alerts.** Two of the six failed nights were download failures (11-30: no internet, nothing fetched; 12-21: 16 of 238 names). A step prints `OK` when its script does not crash, so on 11-30 only SPAN reported a failure.
+- **Found, not fixed:** the pairing by row number, no check that today's data arrived, no alert when the stack ends or never starts, and the Telegram bot token written into a log when a send fails.
+
+*Ref:* `docs/reports/ops_data/ORCHESTRATOR_STOP_2026-12-23_AND_DOWNLOAD_AUDIT.md`
+
 ## 2026-12-24 — The TS Basis Daily paper book takes splits and bonuses out of its futures P&L
 
 `book_returns` divided raw futures closes, so a split inside a hold read as a price move. The book went into 2026-12-23 short about Rs 1.32 lakh of BOSCHLTD (55,450 → 2,915 across a 20-for-1 change) and would have booked a false gain of about Rs 1.25 lakh. It now divides the exit by the `adjustment_factors` between the two closes. No recorded P&L changes: the 12-23 formation had not been processed. It relies on the corporate-action records being current, which the nightly check now enforces (`docs/reports/ops_data/CORPORATE_ACTION_RECORDS_STALE_2026-12-24.md`).

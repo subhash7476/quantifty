@@ -209,11 +209,12 @@ def main():
         # Neutralize (monthly only) — only if monthly was rebuilt
         if all_ok and carry_ran:
             if MONTHLY_DB.exists():
-                _run(neut, label="carry-neut")
+                if not _run(neut, label="carry-neut"):
+                    all_ok = False
 
         # Facts — always refresh after any change
-        if all_ok:
-            _publish_carry_facts()
+        if all_ok and not _publish_carry_facts():
+            all_ok = False
 
     # ── 2. TS Basis (reads from weekly carry) ────────────────────────────
     if not skip_ts:
@@ -222,7 +223,8 @@ def main():
             build = SIG_ENGINE / "ts_basis" / "build_ts_signals.py"
             if _run(build, ["--incremental"], "ts-basis"):
                 pub = SIG_ENGINE / "ts_basis" / "publish_facts.py"
-                _run(pub, label="ts-basis-facts")
+                if not _run(pub, label="ts-basis-facts"):
+                    all_ok = False
             else:
                 all_ok = False
 

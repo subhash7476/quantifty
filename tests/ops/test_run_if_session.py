@@ -28,7 +28,7 @@ def test_skips_on_weekend(tmp_path):
 
 def test_runs_additional_weekend_session(tmp_path):
     rc, calls, _, _ = _run("download", date(2026, 2, 1), tmp_path)
-    assert (rc, calls) == (0, [("download_all_data.py", [])])
+    assert (rc, calls) == (0, [("download_all_data.py", ["--notify"])])
 
 
 def test_runs_target_on_trading_day_and_passes_extra_args(tmp_path):
@@ -46,6 +46,33 @@ def test_nonzero_target_exit_is_propagated_and_alerted(tmp_path):
     assert rc == 1
     assert len(alerts) == 1 and "exit 1" in alerts[0]
     assert "exit 1" in log
+
+
+def test_a_problem_the_download_has_reported_itself_gets_no_second_message(tmp_path):
+    rc, _, alerts, log = _run("download", date(2026, 9, 25), tmp_path, runner_rc=3)
+    assert (rc, alerts) == (3, [])
+    assert "exit 3" in log
+
+
+def test_the_same_exit_code_from_another_target_is_alerted(tmp_path):
+    _, _, alerts, _ = _run("orchestrator", date(2026, 9, 25), tmp_path, runner_rc=3)
+    assert len(alerts) == 1 and "exit 3" in alerts[0]
+
+
+def test_the_job_and_the_wrapper_agree_on_that_exit_code():
+    from scripts import download_all_data
+    assert ris.REPORTED_ITSELF == {"download": download_all_data.EXIT_REPORTED}
+
+
+def test_a_weekday_holiday_gets_one_line_so_that_silence_means_trouble(tmp_path):
+    rc, calls, alerts, _ = _run("download", date(2026, 12, 25), tmp_path)
+    assert (rc, calls) == (0, [])
+    assert alerts == ["NO DOWNLOAD TODAY: Fri 25 Dec 2026 is not a trading day."]
+
+
+def test_a_weekend_stays_silent(tmp_path):
+    _, _, alerts, _ = _run("download", date(2026, 9, 26), tmp_path)
+    assert alerts == []
 
 
 def test_outside_calendar_coverage_fails_loudly(tmp_path):

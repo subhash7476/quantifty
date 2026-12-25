@@ -76,3 +76,19 @@ def test_stopped_message_includes_outcome_and_reason():
     msg = format_stopped("holiday", "no feed published 2026-07-31", attempt=3)
     assert "holiday" in msg.lower()
     assert "no feed published" in msg
+
+
+def test_a_failed_send_keeps_the_bot_token_out_of_the_log(monkeypatch, caplog):
+    # requests puts the whole address, token included, into its connection errors.
+    import requests
+    from core.scheduler import eod_telegram
+
+    def drop(url, **_):
+        raise requests.exceptions.ConnectionError(f"Max retries exceeded with url: {url}")
+
+    monkeypatch.setenv("TELEGRAM_TOKEN", "made-up-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(eod_telegram.requests, "post", drop)
+    assert eod_telegram.send_sync("hello") is False
+    assert "ConnectionError" in caplog.text
+    assert "made-up-token" not in caplog.text

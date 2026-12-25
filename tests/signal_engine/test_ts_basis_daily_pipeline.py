@@ -61,6 +61,29 @@ def test_a_failed_daily_step_fails_the_refresh(monkeypatch, step):
     assert calls[-1][0] == step
 
 
+@pytest.mark.parametrize("step", ["carry-neut", "carry-facts", "ts-basis-facts"])
+def test_a_failed_carry_or_ts_basis_step_fails_the_refresh(monkeypatch, tmp_path, step):
+    """The nightly message says OK when this script exits 0."""
+    for store in ("FUT_DB", "MONTHLY_DB", "WEEKLY_DB", "CARRY_FACTS_DB", "TS_SIG_DB", "DAILY_DB"):
+        monkeypatch.setattr(RS, store, tmp_path / f"{store}.duckdb")
+    RS.MONTHLY_DB.touch()
+    ran = []
+
+    def run(label):
+        ran.append(label)
+        return label != step
+
+    monkeypatch.setattr(RS, "_run", lambda script_path, args=None, label="": run(label))
+    monkeypatch.setattr(RS, "_publish_carry_facts", lambda: run("carry-facts"))
+    monkeypatch.setattr(RS, "_latest_source_date", lambda: D2)
+    monkeypatch.setattr(RS, "_needs_rebuild", lambda *a, **k: True)
+    monkeypatch.setattr(RS, "_unadjusted_fo_moves", lambda: ())
+    monkeypatch.setattr(sys, "argv", ["refresh_all_strategies.py", "--skip-daily"])
+
+    assert RS.main() == 1
+    assert step in ran
+
+
 @pytest.mark.parametrize("argv", [[], ["--force"]])
 def test_an_fo_move_with_no_factor_stops_every_build(monkeypatch, capsys, argv):
     """TECHM's 2026-11-30 bonus was stored as a -47 % forward return, and no build revisits one."""

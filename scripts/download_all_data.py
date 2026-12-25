@@ -16,6 +16,7 @@ Usage:
   python scripts/download_all_data.py --build-only
   python scripts/download_all_data.py --lookback 3  # override trailing re-check window
   python scripts/download_all_data.py --skip-1m     # skip 1m candle refresh (no Upstox token needed)
+  python scripts/download_all_data.py --notify      # unattended: second try after a gap, result to Telegram
 
 Pipeline:
   1. Equity bhavcopy     → data/market_data/equity_bhavcopy.duckdb
@@ -25,10 +26,13 @@ Pipeline:
   4. Corporate actions   → fetch NSE's list, equity_bhavcopy.duckdb (adds adjusted view), staleness check
   5. Stock options       → data/market_data/stock_options_bhavcopy.duckdb
   6. 1m candles (Nifty200 + F&O stocks + Nifty/BankNifty/IndiaVIX/Sensex) → data/market_data/nse/candles/1m/{date}.duckdb (via fetch_upstox_historical.py)
-  6b. CAS marks          → rebuild data/cas/cas_category.duckdb, re-mark is_synthetic on the re-fetched sessions
+  6b. CAS marks          → rebuild data/cas/cas_category.duckdb, re-mark is_synthetic on the re-fetched sessions and one lookback before
   7. Build Nifty 50 DB   → data/signal_engine/carry/nifty50.duckdb
   8. Build continuous    → data/signal_engine/trend/continuous.duckdb
   9. Refresh strategies  → carry + ts_basis + ts_basis_daily signals, then a dry-run check of their forward returns
+  10. Check              → does every store hold the day? (scripts/ops/download_check.py)
+
+Exit code: 0 all in, 3 a problem that Telegram has delivered, 1 any other problem.
 """
 from __future__ import annotations
 
@@ -36,7 +40,7 @@ import csv
 import subprocess
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -44,7 +48,8 @@ import duckdb
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from scripts.ops import pidfile
+from scripts.cas.fo_1m_coverage import UPSTOX_MASTER_DB, upstox_isins
+from scripts.ops import download_check, pidfile
 
 SCRIPTS = ROOT / "scripts"
 DATA = ROOT / "data" / "market_data"
@@ -56,6 +61,16 @@ DATA = ROOT / "data" / "market_data"
 RUN_LOCK = ROOT / "data" / "ops" / "download_all_data.pid"
 
 LOOKBACK_DAYS = 7  # trailing window re-checked each incremental run (self-heals gaps)
+
+# Long enough for Upstox or a late NSE file to come back, short enough that the
+# slowest night still reports before 22:45.
+SECOND_TRY_AFTER_SECONDS = 600
+
+# A problem the operator has been told about; run_if_session.py then stays quiet.
+EXIT_REPORTED = 3
+
+# {step label: did it work}, the latest try of this run.
+STEP_OK: dict[str, bool] = {}
 
 EQUITY_DB = DATA / "equity_bhavcopy.duckdb"
 FUTURES_DB = DATA / "futures_bhavcopy.duckdb"
@@ -115,19 +130,22 @@ def _max_1m_date():
 
 
 def _load_nifty200_instrument_keys():
-    """Build Nifty200 instrument_keys as NSE_EQ|<ISIN> from the universe CSV.
+    """Build Nifty200 instrument_keys as NSE_EQ|<ISIN> for the names in the universe CSV.
 
+    A split reissues the ISIN and the CSV keeps the old one (BOSCHLTD, 2026-12-23), so
+    the Upstox master's current ISIN comes first and the CSV's own fills in.
     Falls back to fo_stocks NSE_EQ keys when the CSV is absent.
     """
     keys: list[str] = []
     if NIFTY200_CSV.exists():
         try:
             with open(NIFTY200_CSV, newline="", encoding="utf-8") as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    isin = (row.get("ISIN Code") or row.get("ISIN") or "").strip()
-                    if isin:
-                        keys.append(f"NSE_EQ|{isin}")
+                rows = list(csv.DictReader(f))
+            current = upstox_isins(UPSTOX_MASTER_DB, [row["Symbol"] for row in rows])
+            for row in rows:
+                isin = current.get(row["Symbol"]) or (row.get("ISIN Code") or row.get("ISIN") or "").strip()
+                if isin:
+                    keys.append(f"NSE_EQ|{isin}")
         except Exception as exc:
             print(f"  [1m-candles] WARNING: failed to read {NIFTY200_CSV}: {exc}")
     if not keys:
@@ -203,9 +221,11 @@ def _mark_cas_synthetic(since: date) -> bool:
     try:
         intervals = build_cas_category.build()
         result = mark_synthetic_bars.run(apply=True, since=since)
-    except (RuntimeError, duckdb.Error) as exc:
+    except (RuntimeError, OSError, duckdb.Error) as exc:
         print(f"  [cas-mark] FAILED: {exc}")
+        STEP_OK["cas-mark"] = False
         return False
+    STEP_OK["cas-mark"] = True
     print(f"  [cas-mark] OK — {intervals} category intervals; "
           f"{result['bars_flagged']:,} bars newly flagged on {result['sessions']} sessions")
     return True
@@ -299,11 +319,12 @@ def _run(script_path, args=None, label="", timeout=None):
         ok = result.returncode == 0
         status = "OK" if ok else f"FAILED (exit {result.returncode})"
         print(f"  [{label}] {status} ({elapsed:.0f}s)")
-        return ok
     except subprocess.TimeoutExpired:
         elapsed = time.time() - t0
         print(f"  [{label}] TIMEOUT after {elapsed:.0f}s")
-        return False
+        ok = False
+    STEP_OK[label] = ok
+    return ok
 
 
 def download_data(full: bool, lookback: int):
@@ -380,8 +401,10 @@ def download_data(full: bool, lookback: int):
     # Skip only when --skip-1m is explicitly passed; this step needs a valid
     # Upstox token — failure is non-fatal for the rest of the pipeline.
     if "--skip-1m" not in sys.argv:
-        # Taken before the fetch, which advances the store head.
-        mark_since = _1m_start(full, lookback)
+        # Taken before the fetch, which advances the store head. One lookback further
+        # back than the fetch: a pass whose marking failed leaves days unmarked that the
+        # next pass, starting from the new head, no longer re-fetches.
+        mark_since = _1m_start(full, lookback) - timedelta(days=lookback)
         if not _download_1m_candles(full, lookback):
             all_ok = False
         # 6b. Even after a failed fetch: a partial upsert has still reset the
@@ -428,6 +451,60 @@ def refresh_strategies():
     return refreshed and checked
 
 
+def _second_try(day: date, lookback: int, one_minute: bool) -> None:
+    """Download once more, after a pause, when the day is not complete.
+
+    Before the builds, so that a filled gap still reaches this night's signals. The whole
+    pass and not single steps: SPAN reads the equity calendar, the VIX history the index
+    files, and the CAS marks must follow every 1m fetch.
+    """
+    missing = [c.store for c in download_check.check_downloads(day, one_minute=one_minute) if not c.ok]
+    failed = [label for label, ok in STEP_OK.items() if not ok]
+    if not missing and not failed:
+        return
+    print(f"\n  NOT COMPLETE — missing: {missing}, failed steps: {failed}. "
+          f"Downloading once more in {SECOND_TRY_AFTER_SECONDS // 60} minutes...", flush=True)
+    time.sleep(SECOND_TRY_AFTER_SECONDS)
+    download_data(False, lookback)
+
+
+def _notify(text: str) -> bool:
+    """Send the run's report to Telegram; two more tries when it does not get through."""
+    from dotenv import load_dotenv
+    from core.scheduler import eod_telegram
+
+    load_dotenv(ROOT / ".env")
+    for pause in (30, 30, 0):
+        if eod_telegram.send_sync(text):
+            return True
+        time.sleep(pause)
+    return False
+
+
+def _report(day: date, before: list[download_check.Check], morning: bool, notify: bool, one_minute: bool) -> int:
+    """Look at the stores, tell the operator, and return the exit code of the run.
+
+    The nightly run always tells. The morning catch-up (`before`: what the stores held
+    when it started) only when it found a gap or could not finish.
+    """
+    downloads = download_check.check_downloads(day, one_minute=one_minute)
+    builds = download_check.check_builds(day)
+    failed = [label for label, ok in STEP_OK.items() if not ok]
+    ok = download_check.is_complete(downloads, builds, failed, morning)
+    gaps = {c.store for c in before if not c.ok}
+    filled = [c.store for c in downloads if c.ok and c.store in gaps]
+    text = download_check.format_report(day, downloads, builds, failed, morning, filled)
+    print(f"\n{text}\n")
+
+    told = False
+    if notify and not (morning and ok and not filled):
+        told = _notify(text)
+        print(f"  Telegram: {'sent' if told else 'NOT delivered'}")
+    if ok:
+        return 0
+    return EXIT_REPORTED if told else 1
+
+
 def main():
     if not pidfile.acquire_lock(RUN_LOCK):
         print(f"another download_all_data.py is already running "
@@ -436,6 +513,12 @@ def main():
         return 1
     try:
         return _main()
+    except Exception as exc:
+        # Nobody reads the catch-up's exit code; run_if_session.py alerts for the 22:00 run.
+        if "--notify" in sys.argv and "--download-only" in sys.argv:
+            _notify(f"MORNING DOWNLOAD PROBLEM: the catch-up stopped with {type(exc).__name__}. "
+                    "See the newest logs/catchup_*.log. The 22:00 run tries again.")
+        raise
     finally:
         pidfile.release_lock(RUN_LOCK)
 
@@ -444,44 +527,48 @@ def _main():
     download_only = "--download-only" in sys.argv
     build_only = "--build-only" in sys.argv
     full = "--full" in sys.argv
+    notify = "--notify" in sys.argv
+    one_minute = "--skip-1m" not in sys.argv
     lookback = LOOKBACK_DAYS
     for i, a in enumerate(sys.argv):
         if a == "--lookback" and i + 1 < len(sys.argv):
             lookback = int(sys.argv[i + 1])
 
+    day = download_check.expected_session(datetime.now())
     print(f"Download all data — {date.today().isoformat()}")
+    print(f"  Session:  {day}")
     print(f"  Mode:     {'FULL history' if full else f'incremental (lookback {lookback}d)'}")
     print(f"  Download: {'yes' if not build_only else 'no'}")
     print(f"  Build:    {'yes' if not download_only else 'no'}")
     print()
 
-    all_ok = True
+    before = download_check.check_downloads(day, one_minute=one_minute) if download_only else []
 
     if not build_only:
         print("=" * 60)
         print("  STEP 1: Download bhavcopy from NSE archives")
         print("=" * 60)
         if not download_data(full, lookback):
-            all_ok = False
             print("\n  WARNING: Some downloads failed. Continuing...")
+        if notify and not download_only and not full:
+            _second_try(day, lookback, one_minute)
 
     if not download_only:
         print("\n" + "=" * 60)
         print("  STEP 2: Build derived datasets")
         print("=" * 60)
-        if not build_derived():
-            all_ok = False
+        build_derived()
 
         print("\n" + "=" * 60)
         print("  STEP 3: Refresh strategy signals")
         print("=" * 60)
-        if not refresh_strategies():
-            all_ok = False
+        refresh_strategies()
 
+    rc = _report(day, before, morning=download_only, notify=notify, one_minute=one_minute)
     print(f"\n{'='*60}")
-    print(f"  {'ALL DONE' if all_ok else 'DONE WITH ERRORS'}")
+    print(f"  {'ALL DONE' if rc == 0 else 'DONE WITH ERRORS'}")
     print(f"{'='*60}")
-    return 0 if all_ok else 1
+    return rc
 
 
 if __name__ == "__main__":

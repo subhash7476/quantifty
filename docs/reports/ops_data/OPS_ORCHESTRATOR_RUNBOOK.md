@@ -80,6 +80,24 @@ and the non-zero-exit Telegram alert names both files. It covers the orchestrato
 only: children it spawns (flask, ingestor, poller, session, …) write to their own logs.
 Files are not pruned.
 
+**Nightly download message.** The 22:00 run looks into the stores and sends one Telegram
+message every trading night, normally by 22:15:
+
+| Message | Meaning |
+|---|---|
+| `DOWNLOAD OK: Mon 28 Dec 2026` | Every store holds the day; one line per store |
+| `DOWNLOAD PROBLEM: Mon 28 Dec 2026` | Names the stores that lack the day and the steps that failed. The run has already downloaded twice, 10 minutes apart, before it built the signals |
+| `NO DOWNLOAD TODAY: Fri 25 Dec 2026 …` | A holiday on a weekday. Weekends are silent |
+| nothing by 22:45 on a weekday | The PC was off or asleep, the job hangs, or Telegram could not be reached. Read the last lines of `data/ops/scheduled_runs.log` |
+
+After a PROBLEM there is usually nothing to do: the next 09:10 start downloads again and the
+next 22:00 run builds the signals. Look into it when the same store or step is named two nights
+in a row. The morning catch-up sends `MORNING DOWNLOAD OK` or `PROBLEM` only when the day before
+had a gap, one of its steps failed, or it stopped with an error. `exit 3` in `scheduled_runs.log` means a problem whose
+message was delivered; any other code but 0 also brings the general alert. To check a day by
+hand (read-only): `python scripts/ops/download_check.py --date 2026-12-21`. Design:
+`docs/superpowers/specs/2026-12-25-nightly-download-check-design.md`.
+
 **Restart alert.** The orchestrator restarts a dead child on every tick, logging
 `child <name> is not alive — restart #N` to its own log. On the fifth restart in a row
 without the child being seen alive it sends one Telegram alert naming the child, and

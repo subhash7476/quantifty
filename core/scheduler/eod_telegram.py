@@ -38,7 +38,8 @@ def send_sync(text: str) -> bool:
             timeout=20,
         )
     except requests.RequestException as e:
-        logger.error(f"Telegram send failed: {e}")
+        # Only the type: the text of the error holds the whole address, bot token included.
+        logger.error(f"Telegram send failed: {type(e).__name__}")
         return False
     if resp.status_code != 200:
         logger.error(f"Telegram send failed: HTTP {resp.status_code} {resp.text[:200]}")

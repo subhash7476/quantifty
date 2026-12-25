@@ -37,4 +37,5 @@ class TelegramNotifier:
             }
             requests.post(self.base_url, json=payload, timeout=10)
         except Exception as e:
-            logger.error(f"Failed to send Telegram alert: {e}")
+            # Only the type: the text of the error holds the whole address, bot token included.
+            logger.error(f"Failed to send Telegram alert: {type(e).__name__}")
