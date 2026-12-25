@@ -9,8 +9,8 @@ Format: `## YYYY-MM-DD — <milestone>` with a short factual description and sou
 ## 2026-12-25 — The 23 December orchestrator stop was a closed window; downloads and their alerts audited
 
 Findings only. No code, store or setting changed.
-- **Stop.** The orchestrator's window was closed at 11:51 and the PC shut down two minutes later. Closing a window that holds the same arrangement of stand-in programs gives the same exit codes in the same order, so the `0xC0000005` crash reports are a side effect. Nothing alerted.
-- **Lost trade.** After the 12:28 restart one Bank Nifty minute (12:27) was missing. `compute_13pm_state` (`scripts/daytype/publish_facts.py:113`) pairs Nifty and Bank Nifty by row number, so the 13:00 bar was cut off and no decision fired. With the complete bars it gives BullTrend. 2026-08-31 failed the same way.
+- **Stop.** The orchestrator's window was closed at 11:51 and the PC went off two minutes later. Closing a window that holds the same arrangement of stand-in programs gives the same exit codes in the same order, so the `0xC0000005` crash reports are a side effect. Nothing alerted.
+- **Lost trade.** After the 12:28 restart one Bank Nifty minute (12:27) was missing. `compute_13pm_state` (`scripts/daytype/publish_facts.py:113`) pairs Nifty and Bank Nifty by row number, so the 13:00 bar was cut off and no decision fired. With the complete bars it gives BullTrend. On 2026-08-31 the same message had a larger cause: half of Bank Nifty's morning was missing.
 - **Downloads.** All 63 sessions from 2026-09-24 to 2026-12-24 are present in every store the nightly job fills. The closing print is missing for stocks on 12-08 and for the two indices on 11-23, 11-30, 12-03 and 12-14.
 - **Alerts.** Two of the six failed nights were download failures (11-30: no internet, nothing fetched; 12-21: 16 of 238 names). A step prints `OK` when its script does not crash, so on 11-30 only SPAN reported a failure.
 - **Found, not fixed:** the pairing by row number, no check that today's data arrived, no alert when the stack ends or never starts, and the Telegram bot token written into a log when a send fails.

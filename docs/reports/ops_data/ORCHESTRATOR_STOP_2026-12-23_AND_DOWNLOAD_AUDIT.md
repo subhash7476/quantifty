@@ -5,7 +5,7 @@
 ## Short answers
 
 1. **The orchestrator did not crash on 23 December. Its window was closed, very likely by someone at the PC.**
-   At 11:51 all its programs ended one after another, and the PC was shut down two minutes later.
+   At 11:51 all its programs ended one after another, and the PC went off two minutes later.
    The stack was started again at 12:28.
 2. **It cost that day's paper trade, but only because of a bug in the 13:00 decision.** After the restart one
    Bank Nifty minute (12:27) was missing. The code drops the 13:00 bar when that happens, so no decision was made.
@@ -89,7 +89,9 @@ the decision.
 With India VIX at 13.08 (limit 20) the strategy **would have signalled** a bull put spread. Whether the order would
 have passed the later credit and margin checks is not known.
 
-- It has happened on both days in 75 saved sessions when Bank Nifty had fewer bars than Nifty: 31 August and 23 December.
+- Bank Nifty had fewer bars than Nifty on 2 of 75 saved sessions, and the decision failed on both. The two differ: on
+  23 December one minute was missing, on 31 August about half the morning (117 bars against 226). So a fix needs a
+  limit on how many minutes may be missing.
 - 12:27 was probably missing because the refill runs once, at 12:28:18, and Upstox had not yet published that minute
   for Bank Nifty. The refill left no log lines, so this is an inference.
 - Since 2 November the paper trade was missed on 4 of 37 regular sessions: 16 November (token never approved), 25 and
@@ -97,9 +99,10 @@ have passed the later credit and margin checks is not known.
 
 ### The PC itself
 
-Windows recorded ten unclean restarts in 110 days. On seven of them the hardware clock had reset, which means mains power
-was lost and the clock battery is dead. Three fell in the middle of a session: 26 November 14:46, 1 December about 13:12, and 23 December.
-There is no battery backup that I could see.
+Windows recorded ten unclean restarts in 110 days. On seven of them the hardware clock had reset, which means the
+PC had no mains power and its clock battery is dead. Three fell in the middle of a session: 26 November 14:46, 1 December about 13:12, and 23 December.
+On 10 September, 1 October, 21 December and 23 December the log looks like a normal shutdown followed by the mains being
+switched off, not like a power cut. Only someone who was there can say which it was. I saw no battery backup.
 
 ---
 
@@ -164,19 +167,26 @@ as expected: TECHM's 1-minute prices are adjusted for its bonus.
 | **23 November, 30 November, 3 December** | **The same for the two indices, not recorded before.** Nifty / Bank Nifty differ by 7 / 4 bp, 68 / 107 bp and 14 / 18 bp. |
 | After 11 September | Index options (`options_bhavcopy.duckdb`). They are not part of the nightly job. Only research scripts use them. |
 
-The daily index file has the right close on all of these days. Only code that takes the last 1-minute bar as the close is affected.
+The daily index file has the right close on these days, because the shares moved by the same amount in the closing auction.
+On 30 November, the largest gap, the 14 bank shares rose 1.06 % on average against 1.05 % for Bank Nifty (ICICI Bank 2.9 %,
+SBI 1.7 %). Only code that takes the last 1-minute bar as the close is affected.
 
 ### Nights that missed data
 
 | Night | Missing until | Reported as |
 |---|---|---|
 | 28 Sep | Futures and stock options, next morning | Success (the job ran at 20:00, probably before NSE published; it now runs at 22:00) |
-| 8 Nov | Futures, stock options and daily index, 18 Nov 12:38 (not a scheduled time, so by hand) | Skipped, "not a trading session" (calendar fixed, PR #66) |
+| 23 Oct | 1-minute bars of one share (ICICILIFE), filled by hand on 26 Oct | Exit 1, because a build refused to run |
+| 8 Nov | Futures, stock options and daily index, 18 Nov 12:38 (not a scheduled time, so by hand) | Skipped, "not a trading session" (calendar fixed on 18 Nov) |
 | 12 Nov | SPAN, next morning | Success |
 | 30 Nov | Everything, 1 Dec around noon | Exit 1, but only because SPAN failed |
+| 21 Dec | 1-minute bars of 11 shares and Nifty 50, 22 Dec | Exit 1, because a build refused to run. The 1-minute step itself said `OK` |
 
 Five morning catch-up downloads also ended with errors and told nobody: 18 and 29 September, 1 October, 9 and
 17 November. Each was put right later.
+
+Since 23 December every 1-minute run also logs one failed name. It is BOSCHLTD's old code, which is still in the Nifty 200 list
+of 12 September (`data/market_data/universe_raw/nifty200_current.csv`). It is harmless, because the new code is fetched too.
 
 ---
 
@@ -189,7 +199,8 @@ Five morning catch-up downloads also ended with errors and told nobody: 18 and 2
 3. **The nightly log does not hold the reason for a failure.** The steps run as separate programs, and their output
    does not reach `data/ops/logs/download_<date>.log`.
 4. **The morning catch-up's result is never read.**
-5. **One program ending, or the orchestrator itself ending, sends nothing.** Only five restarts in a row do.
+5. **One program ending sends nothing, and neither does the orchestrator being closed or killed.** A message goes out only when
+   one program is restarted five times in a row, or when the orchestrator ends by itself with an error.
 6. **After a restart of the PC nothing starts the stack again** until 09:10 the next day.
 
 **Security.** When a Telegram message cannot be sent, the log line includes the full request address, and with it the bot token
@@ -202,13 +213,18 @@ not in any other log checked, nor in the tracked files on `main`, and git ignore
 
 | # | Fix | Why |
 |---|---|---|
-| 1 | Line Nifty and Bank Nifty up by time in the 13:00 decision, and ask Upstox again for the last minutes after a restart | One missing minute cancels the day's trade. The file is outside the pinned strategy hash |
-| 2 | At the end of the nightly job, check that every store holds today's data. Retry failed names. Send one message every night, good or bad | Makes `OK` true and makes silence mean trouble |
+| 1 | Line Nifty and Bank Nifty up by time in the 13:00 decision, with a limit on missing minutes, and ask Upstox again for the last minutes after a restart | One missing minute cancels the day's trade. Read the note below first |
+| 2 | At the end of the nightly job, check that every store holds today's data. Retry failed names. Send one message every night, good or bad | Makes `OK` true and makes silence mean trouble. Update the Nifty 200 list first, or it will report BOSCHLTD's old code every night |
 | 3 | A small check every few minutes in market hours that restarts the stack if it is not running and sends a message | Covers a closed window, a PC restart and a killed program |
 | 4 | Remove the token from the log line. **You:** replace the bot token through BotFather and update `.env` | The token is in clear text in one log |
 | 5 | Copy each step's own output into the nightly log | The reason for a failure can then be read the next day |
 | 6 | Add the 2027 holidays before 1 January. This includes the strategy's own copy, which is inside the E008 hash | Both jobs stop otherwise |
-| 7 | **You:** a new clock battery and a small UPS for the PC | Seven power losses in 110 days |
+| 7 | **You:** a new clock battery for the PC, and a small UPS if the power cuts were real | The PC was without mains power seven times in 110 days |
+
+**About fix 1.** It changes what the strategy sees in the middle of the E008 paper window. The pinned hash does not cover
+`scripts/daytype/`, so nothing would flag the change, and it should get a ledger entry. The same function builds the historical
+facts (`publish_facts.py:207`), which must not change on days without gaps. The earlier decision to postpone DayType repairs until
+the N200 regime model is validated names three other defects, not this one.
 
 Until fix 3 is in place: minimise the orchestrator window, and never close it during market hours.
 
@@ -219,4 +235,7 @@ Until fix 3 is in place: minimise the orchestrator window, and never close it du
 - Not examined: why the orchestrator runs of 28 September, 7 October and 8 October have no end record.
 - Message delivery could not be checked (see section 2).
 - Prices were checked for completeness, against the official close and for repeated days, not value by value.
-- The next runs are Monday 28 December: 09:10 (orchestrator) and 22:00 (download). Tonight's download is skipped because of the holiday.
+- Tonight's download is skipped because of the holiday. The next runs are on Monday 28 December: 09:10 orchestrator, 15:15 straddle
+  exit capture (its log must say `master 2026-12-28`), 22:00 download. The 22:00 run is the first scheduled one that can show that
+  the 24 December error is gone.
+- The straddle job is expected to fail on 29, 30 and 31 December because the 2027 holidays are missing. That is not a new fault.
